@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -14,12 +15,44 @@ def succeeds(*command):
     try:
         return (
             subprocess.run(
-                command, timeout=4, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                command,
+                check=False,
+                timeout=4,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
             ).returncode
             == 0
         )
     except (OSError, subprocess.TimeoutExpired):
         return False
+
+
+def unit_state(unit):
+    try:
+        result = subprocess.run(
+            [
+                "/usr/bin/systemctl",
+                "show",
+                "--property=LoadState",
+                "--property=ActiveState",
+                "--",
+                unit,
+            ],
+            check=True,
+            timeout=4,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"Cannot query {unit}: {exc}", file=sys.stderr)
+        return None
+    fields = dict(
+        line.split("=", 1) for line in result.stdout.splitlines() if "=" in line
+    )
+    if fields.get("LoadState") != "loaded":
+        print(f"Unit {unit} is not loaded", file=sys.stderr)
+        return None
+    return fields.get("ActiveState")
 
 
 def drbd_status(text, minor):
@@ -43,16 +76,14 @@ def collect(args):
         drbd = ""
     healthy, primary = drbd_status(drbd, args.minor)
     nfs = succeeds("/usr/sbin/rpcinfo", "-n", "2049", "-t", args.vip, "100003", "4")
-    units = [
-        succeeds("/usr/bin/systemctl", "is-active", "--quiet", unit)
-        for unit in args.unit
-    ]
+    states = [unit_state(unit) for unit in args.unit]
+    expected = "active" if primary else "inactive"
     mounted = os.path.ismount(args.mount)
     metrics = {
         "drbd_healthy": healthy,
         "primary": primary,
         "nfs_reachable": nfs,
-        "services_healthy": all(active == primary for active in units),
+        "services_healthy": all(state == expected for state in states),
         "mount_healthy": mounted == primary,
     }
     if primary and mounted:

@@ -25,3 +25,35 @@ to TCP port 2049 on the VIP. This verifies RPC reachability without writing
 data. Client export permissions and filesystem I/O need separate checks.
 
 Run tests with python3 -m unittest discover -s contrib/node_exporter.
+
+## Deploy with systemd
+
+Create a dedicated, non-login system user and group named `arca-probe`.
+The account needs permission to query systemd and read the data mount.
+It needs no sudo privileges. Keep the script owned by root. A dynamic
+probe user can lose access to the system bus, and systemd can place its
+preserved runtime directory under `/run/private`, outside the exporter's
+view. The sample [service](arca-probe.service) uses a fixed account.
+The exporter itself can still use a separate dynamic user.
+
+1. Install the script at `/opt/arca-monitoring/arca_textfile.py`.
+   Adjust the DRBD minor, VIP, data mount and units in the sample service.
+2. Install that service and [timer](arca-probe.timer) under
+   `/etc/systemd/system/`. Run `systemctl daemon-reload`, then
+   `systemctl enable --now arca-probe.timer`. The timer must also run
+   while storage services are stopped.
+3. Configure the exporter with the textfile directory above. Start the
+   probe before the exporter on boot to avoid an initial missing directory.
+   Check the actual endpoint after the oneshot exits and again after the
+   next interval. Use the configured address if it differs from this example.
+
+~~~sh
+journalctl -u arca-probe.service -n 10
+curl -fsS http://127.0.0.1:9100/metrics | grep -E '^(arca_storage_|node_textfile_scrape_error)'
+~~~
+
+Expect `node_textfile_scrape_error 0` and an advancing collection time.
+Check that `arca_storage_services_healthy` is 1 on both peers. This
+requires loaded units that are active on the primary and inactive on the
+standby. A failed unit, an unknown unit or a system bus error yields 0
+even on the standby. Other metrics continue to update.
