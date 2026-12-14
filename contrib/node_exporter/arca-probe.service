@@ -1,0 +1,15 @@
+[Unit]
+Description=Write Arca Storage metrics for node_exporter
+
+[Service]
+Type=oneshot
+User=arca-probe
+Group=arca-probe
+RuntimeDirectory=arca-metrics
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/python3 /opt/arca-monitoring/arca_textfile.py --minor 0 --vip 192.0.2.10 --mount /exports/example/data --unit arca-storage-api.service --unit nfs-ganesha-host@example.service --directory /run/arca-metrics
+TimeoutStartSec=20
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
