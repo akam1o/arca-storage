@@ -35,7 +35,7 @@ jobs:
       ARCA_BUILD_PYTHON: ${{ inputs.el == '9' && 'python3.11' || 'python3' }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       - name: Prepare dependency cache
         id: cache-week
@@ -45,7 +45,7 @@ jobs:
 
       - name: Restore RPM build downloads
         id: rpm-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6.1.0
         with:
           path: ${{ runner.temp }}/arca-rpm-deps
           key: rpm-deps-v1-${{ runner.os }}-${{ runner.arch }}-almalinux${{ inputs.el }}-py${{ inputs.el == '9' && '3.11' || '3.12' }}-${{ steps.cache-week.outputs.week }}-${{ hashFiles('arca_storage/requirements.txt', 'arca_storage/pyproject.toml', 'packaging/vendor-wheels.sh', '.github/workflows/rpm-build.yml') }}
@@ -105,13 +105,13 @@ jobs:
       # PRs only restore downloads; package resolution and Arca builds always run.
       - name: Save RPM build downloads
         if: success() && github.event_name != 'pull_request' && steps.rpm-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6.1.0
         with:
           path: ${{ runner.temp }}/arca-rpm-deps
           key: ${{ steps.rpm-cache.outputs.cache-primary-key }}
 
       - name: Upload rpm artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: el${{ inputs.el }}-rpms
           path: packaging/out/rpm/*

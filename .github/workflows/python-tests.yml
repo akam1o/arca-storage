@@ -13,13 +13,13 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           # setuptools-scm derives versions from Git tags (e.g. v0.2.7).
           fetch-depth: 0
 
       - name: Set up Python 3.10
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.10'
           cache: 'pip'
@@ -70,7 +70,7 @@ jobs:
           jq -er '.install[].metadata | "\(.name)==\(.version)"' /tmp/arca-py310.json > /tmp/arca-py310.txt
 
       # Patched filelock releases used by pip-audit require Python 3.11+.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.11'
 
@@ -101,13 +101,13 @@ jobs:
           - '3.14'
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           # setuptools-scm derives versions from Git tags (e.g. v0.2.7).
           fetch-depth: 0
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
           cache: 'pip'
@@ -168,9 +168,9 @@ jobs:
 
       - name: Upload coverage reports
         if: matrix.python-version == '3.10'
-        uses: codecov/codecov-action@v4
+        uses: codecov/codecov-action@v7.1.1
         with:
-          file: ./arca_storage/coverage.xml
+          files: ./arca_storage/coverage.xml
           flags: unittests
           name: codecov-umbrella
         continue-on-error: true

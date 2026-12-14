@@ -22,13 +22,13 @@ jobs:
           - '3.14'
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           # setuptools-scm derives versions from Git tags (e.g. v0.2.7).
           fetch-depth: 0
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
           cache: 'pip'
@@ -61,13 +61,13 @@ jobs:
           cd /tmp
           python -m pytest tests/openstack -v -m "not slow" --cov=arca_storage --cov-report=xml:coverage-openstack.xml --cov-report=term
           # Copy coverage results back
-          cp coverage-openstack.xml $GITHUB_WORKSPACE/arca_storage/
+          cp coverage-openstack.xml "$GITHUB_WORKSPACE/arca_storage/"
 
       - name: Upload OpenStack coverage reports
         if: matrix.python-version == '3.10'
-        uses: codecov/codecov-action@v4
+        uses: codecov/codecov-action@v7.1.1
         with:
-          file: ./arca_storage/coverage-openstack.xml
+          files: ./arca_storage/coverage-openstack.xml
           flags: openstack
           name: codecov-openstack
         continue-on-error: true
