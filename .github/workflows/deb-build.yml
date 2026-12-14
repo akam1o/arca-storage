@@ -39,7 +39,7 @@ jobs:
             artifact: ubuntu2604-debs
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       - name: Build debs (${{ matrix.name }})
         run: |
@@ -73,7 +73,7 @@ jobs:
             '
 
       - name: Upload deb artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: ${{ matrix.artifact }}
           path: packaging/out/deb/*

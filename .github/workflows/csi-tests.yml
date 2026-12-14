@@ -16,10 +16,10 @@ jobs:
         working-directory: ./csi-arca-storage
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7.1.0
         with:
           go-version-file: csi-arca-storage/go.mod
           cache-dependency-path: csi-arca-storage/go.sum
@@ -54,10 +54,10 @@ jobs:
         working-directory: ./csi-arca-storage
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7.1.0
         with:
           go-version-file: csi-arca-storage/go.mod
           cache-dependency-path: csi-arca-storage/go.sum
@@ -94,10 +94,10 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       - name: Set up kubectl
-        uses: azure/setup-kubectl@v4
+        uses: azure/setup-kubectl@v5.2.0
 
       - name: Install kubeconform
         run: |
