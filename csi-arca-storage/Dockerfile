@@ -1,5 +1,5 @@
 # Build stage
-FROM golang:1.27.2-alpine AS builder
+FROM golang:1.27.5-alpine AS builder
 
 # Install build dependencies
 RUN apk add --no-cache git make
@@ -24,7 +24,7 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
 FROM alpine:3.23
 
 # Install runtime dependencies
-RUN apk add --no-cache \
+RUN apk upgrade --no-cache && apk add --no-cache \
     ca-certificates \
     nfs-utils \
     e2fsprogs \
