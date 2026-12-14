@@ -8,9 +8,9 @@ requests>=2.33.0
 ruff>=0.8.0
 mypy>=1.14.0
 bandit[toml]>=1.8.0
-pip-audit>=2.7.0
+pip-audit>=2.7.0; python_version >= '3.11'
 
 # Security floors for transitive HTTP, caching, and audit-tool dependencies.
 urllib3>=2.8.0
 msgpack>=1.2.1
-filelock>=3.20.3
+filelock>=4.3.0; python_version >= '3.11'
