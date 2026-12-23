@@ -78,10 +78,21 @@ storage node after checking for duplicate ownership. Do not add the VIP as a
 permanent address on both nodes. Pacemaker or the manual switchover procedure
 continues to control ownership.
 
+### Boot recovery defaults
+
+For a fresh manually managed two-node DRBD deployment (`pacemaker_bootstrap_enabled: false`), the `boot-recovery` role generates `/etc/arca-storage/boot-recovery.json` with the preferred node and filesystem UUIDs, then enables `arca-boot-recovery.service` on both nodes. Set `arca_boot_recovery_enabled: false` to disable it explicitly. Pacemaker-managed HA, single-node inventories, and existing deployments keep their current setting; package installation does not enable the unit.
+
+- SVM/interface inputs: `arca_boot_recovery_svm`, `arca_boot_recovery_interface`, `arca_boot_recovery_vip`
+- Preferred/standby nodes: `arca_boot_recovery_preferred_node`, `arca_boot_recovery_standby_node`
+- State filesystem: `arca_boot_recovery_state_lv`, `arca_boot_recovery_state_mount`
+
+The state LV and the SVM root filesystem must be mounted on the primary before recovery configuration is generated.
+
 ### Bootstrap-only Defaults
 
 To avoid runtime drift, these are disabled by default in `group_vars/all.yml`:
 
+- `pacemaker_bootstrap_enabled: true` (set false only for manually managed DRBD without Pacemaker)
 - `pacemaker_create_resources: false`
 - `nfs_ganesha_render_tenant_configs: false`
 - `lvm_create_tenant_volume: false`

@@ -121,3 +121,16 @@ def test_ansible_pacemaker_validates_ra_vendor_path_component(repo_root):
         in tasks
     )
     assert "pacemaker_ra_vendor must be a single safe path component" in tasks
+
+
+def test_boot_recovery_unit_guards_config_and_hold(repo_root):
+    unit = (
+        repo_root
+        / "arca_storage/arca_storage/resources/systemd/arca-boot-recovery.service"
+    ).read_text(encoding="utf-8")
+
+    assert "Type=exec" in unit
+    assert "RemainAfterExit=yes" in unit
+    assert "ConditionPathExists=/etc/arca-storage/boot-recovery.json" in unit
+    assert "ConditionPathExists=!/etc/arca-storage/boot-recovery.hold" in unit
+    assert "/usr/libexec/arca-storage/arca_boot.py" in unit

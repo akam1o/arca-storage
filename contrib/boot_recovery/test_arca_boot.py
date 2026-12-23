@@ -181,6 +181,17 @@ class Recovery(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "VIP already"):
             boot.recover(self.c, "a")
 
+    def test_disabled_configuration_is_ignored(self):
+        self.c["enabled"] = False
+        boot.recover(self.c, "a")
+        self.assertFalse(self.commands)
+
+    def test_non_boolean_enabled_rejected(self):
+        self.c["enabled"] = "yes"
+        with self.assertRaisesRegex(RuntimeError, "boolean enabled"):
+            boot.recover(self.c, "a")
+        self.assertFalse(self.commands)
+
     def test_waiting_hold_blocks_promotion(self):
         boot.time.sleep.side_effect = lambda _: setattr(self, "hold", True)
         with self.assertRaisesRegex(RuntimeError, "hold"):

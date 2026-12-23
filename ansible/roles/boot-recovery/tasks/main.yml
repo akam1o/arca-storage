@@ -1,0 +1,212 @@
+---
+- name: Check existing boot recovery configuration
+  ansible.builtin.stat:
+    path: "{{ arca_boot_recovery_config_path }}"
+  register: arca_boot_recovery_config
+
+- name: Determine whether to initialize boot recovery
+  ansible.builtin.set_fact:
+    arca_boot_recovery_should_initialize: >-
+      {{
+        (arca_boot_recovery_enabled | bool)
+        and not (pacemaker_bootstrap_enabled | default(true) | bool)
+        and (ansible_play_hosts_all | length == 2)
+        and not (drbd_preexisting_metadata | default(true) | bool)
+        and not arca_boot_recovery_config.stat.exists
+      }}
+
+- name: Disable boot recovery service when explicitly configured off
+  ansible.builtin.systemd:
+    name: "{{ arca_boot_recovery_service_name }}"
+    enabled: false
+  when: not (arca_boot_recovery_enabled | bool)
+
+- name: Validate boot recovery inputs
+  ansible.builtin.assert:
+    that:
+      - arca_boot_recovery_preferred_node != arca_boot_recovery_standby_node
+      - arca_boot_recovery_preferred_node in ansible_play_hosts_all
+      - arca_boot_recovery_standby_node in ansible_play_hosts_all
+      - (arca_boot_recovery_svm | string) is match('^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
+      - (arca_boot_recovery_interface | string) is match('^[A-Za-z0-9][A-Za-z0-9_.:-]{0,15}$')
+      - >-
+        (arca_boot_recovery_vip | string)
+        is match('^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])/(?:[1-9]|[12][0-9]|3[0-2])$')
+      - (arca_boot_recovery_wait_seconds | string) is match('^[1-9][0-9]{0,5}$')
+      - (arca_boot_recovery_state_lv | string) is match('^[A-Za-z0-9][A-Za-z0-9._-]{0,126}$')
+      - >-
+        (arca_boot_recovery_state_mount | string)
+        is match('^/(?!$)(?!.*(^|/)\.\.?($|/))[A-Za-z0-9._/+:-]+$')
+    fail_msg: >-
+      Boot recovery requires a host-network SVM VIP and interface, a distinct
+      preferred/standby pair in the inventory, and the state LV/mount settings.
+      Set arca_boot_recovery_enabled=false to disable boot recovery explicitly.
+  when: arca_boot_recovery_should_initialize | bool
+
+- name: Discover and render boot recovery on the preferred node
+  when:
+    - arca_boot_recovery_should_initialize | bool
+    - inventory_hostname == arca_boot_recovery_preferred_node
+  block:
+    - name: List SVMs on the preferred node
+      ansible.builtin.command:
+        argv:
+          - "{{ arca_cli_bin_path | default('/usr/bin/arca') }}"
+          - svm
+          - list
+          - --format
+          - json
+      register: arca_boot_recovery_svms
+      changed_when: false
+
+    - name: Validate single-active SVM inventory
+      ansible.builtin.assert:
+        that:
+          - (arca_boot_recovery_svms.stdout | from_json).next_cursor is none
+          - ((arca_boot_recovery_svms.stdout | from_json).items | length) == 1
+          - ((arca_boot_recovery_svms.stdout | from_json).items | first).spec.name == arca_boot_recovery_svm
+        fail_msg: >-
+          Single-active boot recovery supports exactly one SVM, and it must
+          match arca_boot_recovery_svm.
+
+    - name: List volumes on the preferred node
+      ansible.builtin.command:
+        argv:
+          - "{{ arca_cli_bin_path | default('/usr/bin/arca') }}"
+          - volume
+          - list
+          - --format
+          - json
+      register: arca_boot_recovery_volumes_raw
+      changed_when: false
+
+    - name: Validate volume inventory for boot recovery
+      ansible.builtin.assert:
+        that:
+          - (arca_boot_recovery_volumes_raw.stdout | from_json).next_cursor is none
+          - ((arca_boot_recovery_volumes_raw.stdout | from_json).items | length) > 0
+          - >-
+            ((arca_boot_recovery_volumes_raw.stdout | from_json).items
+            | map(attribute='spec.svm') | reject('equalto', arca_boot_recovery_svm)
+            | list | length) == 0
+          - >-
+            ((arca_boot_recovery_volumes_raw.stdout | from_json).items
+            | map(attribute='status.phase') | unique | list) == ['Ready']
+          - >-
+            ((arca_boot_recovery_volumes_raw.stdout | from_json).items
+            | map(attribute='status.lv_path') | select('string') | list | length)
+            == ((arca_boot_recovery_volumes_raw.stdout | from_json).items | length)
+          - >-
+            ((arca_boot_recovery_volumes_raw.stdout | from_json).items
+            | map(attribute='status.mount_path') | select('string') | list | length)
+            == ((arca_boot_recovery_volumes_raw.stdout | from_json).items | length)
+        fail_msg: >-
+          Boot recovery needs at least one Ready volume in the configured SVM,
+          with all volumes in that SVM returning lv_path and mount_path.
+
+    - name: Record boot recovery volumes
+      ansible.builtin.set_fact:
+        arca_boot_recovery_volumes: "{{ (arca_boot_recovery_volumes_raw.stdout | from_json).items }}"
+
+    - name: Read state filesystem UUID
+      ansible.builtin.command:
+        argv:
+          - blkid
+          - -s
+          - UUID
+          - -o
+          - value
+          - "/dev/{{ lvm_vg_name }}/{{ arca_boot_recovery_state_lv }}"
+      register: arca_boot_recovery_state_uuid
+      changed_when: false
+
+    - name: Read SVM root mount details
+      ansible.builtin.command:
+        argv:
+          - findmnt
+          - --noheadings
+          - --output
+          - SOURCE,UUID
+          - --mountpoint
+          - "/exports/{{ arca_boot_recovery_svm }}"
+      register: arca_boot_recovery_root_mount
+      changed_when: false
+
+    - name: Read SVM root logical volume name
+      ansible.builtin.command:
+        argv:
+          - lvs
+          - --noheadings
+          - -o
+          - lv_name
+          - "{{ (arca_boot_recovery_root_mount.stdout | trim).split()[0] }}"
+      register: arca_boot_recovery_root_lv
+      changed_when: false
+
+    - name: Read data volume filesystem UUIDs
+      ansible.builtin.command:
+        argv:
+          - blkid
+          - -s
+          - UUID
+          - -o
+          - value
+          - "{{ item.status.lv_path }}"
+      loop: "{{ arca_boot_recovery_volumes }}"
+      register: arca_boot_recovery_data_uuids
+      changed_when: false
+
+    - name: Validate discovered filesystem UUIDs
+      ansible.builtin.assert:
+        that:
+          - (arca_boot_recovery_state_uuid.stdout | trim) is match('^[A-Fa-f0-9-]{36}$')
+          - ((arca_boot_recovery_root_mount.stdout | trim).split() | length) == 2
+          - ((arca_boot_recovery_root_mount.stdout | trim).split()[1]) is match('^[A-Fa-f0-9-]{36}$')
+          - (arca_boot_recovery_root_lv.stdout | trim | length) > 0
+          - >-
+            arca_boot_recovery_data_uuids.results
+            | map(attribute='stdout') | map('trim')
+            | reject('match', '^[A-Fa-f0-9-]{36}$') | list | length == 0
+        fail_msg: >-
+          Boot recovery requires filesystem UUIDs for the state LV, the SVM
+          root filesystem mounted at /exports/{{ arca_boot_recovery_svm }},
+          and every Ready data volume. Create and mount those filesystems first.
+
+    - name: Record boot recovery root mount details
+      ansible.builtin.set_fact:
+        arca_boot_recovery_root_lv: "{{ arca_boot_recovery_root_lv.stdout | trim }}"
+        arca_boot_recovery_root_uuid: "{{ (arca_boot_recovery_root_mount.stdout | trim).split()[1] }}"
+
+    - name: Render boot recovery configuration
+      ansible.builtin.template:
+        src: boot-recovery.json.j2
+        dest: "{{ arca_boot_recovery_config_path }}"
+        owner: root
+        group: root
+        mode: "0600"
+
+- name: Read rendered boot recovery configuration from preferred node
+  ansible.builtin.slurp:
+    src: "{{ arca_boot_recovery_config_path }}"
+  register: arca_boot_recovery_rendered
+  run_once: true
+  delegate_to: "{{ arca_boot_recovery_preferred_node }}"
+  when: arca_boot_recovery_should_initialize | bool
+
+- name: Install boot recovery configuration on standby node
+  ansible.builtin.copy:
+    content: "{{ arca_boot_recovery_rendered.content | b64decode }}"
+    dest: "{{ arca_boot_recovery_config_path }}"
+    owner: root
+    group: root
+    mode: "0600"
+  when:
+    - arca_boot_recovery_should_initialize | bool
+    - inventory_hostname == arca_boot_recovery_standby_node
+
+- name: Enable boot recovery service
+  ansible.builtin.systemd:
+    name: "{{ arca_boot_recovery_service_name }}"
+    enabled: true
+    daemon_reload: true
+  when: arca_boot_recovery_should_initialize | bool

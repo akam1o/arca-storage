@@ -76,6 +76,11 @@ install -m 0644 arca_storage/arca_storage/resources/systemd/nfs-ganesha-host@.se
 install -d %{buildroot}%{_prefix}/lib/ocf/resource.d/local
 install -m 0755 arca_storage/arca_storage/resources/pacemaker/NetnsVlan %{buildroot}%{_prefix}/lib/ocf/resource.d/local/NetnsVlan
 
+# Single-active boot recovery
+install -d %{buildroot}%{_prefix}/libexec/arca-storage
+install -m 0755 contrib/boot_recovery/arca_boot.py %{buildroot}%{_prefix}/libexec/arca-storage/arca_boot.py
+install -m 0644 arca_storage/arca_storage/resources/systemd/arca-boot-recovery.service %{buildroot}%{_unitdir}/arca-boot-recovery.service
+
 %files
 %license LICENSE
 %{_bindir}/arca
@@ -87,7 +92,9 @@ install -m 0755 arca_storage/arca_storage/resources/pacemaker/NetnsVlan %{buildr
 %{_unitdir}/arca-storage-api.service
 %{_unitdir}/nfs-ganesha@.service
 %{_unitdir}/nfs-ganesha-host@.service
+%{_unitdir}/arca-boot-recovery.service
 %{_prefix}/lib/ocf/resource.d/local/NetnsVlan
+%{_prefix}/libexec/arca-storage/arca_boot.py
 
 %changelog
 * Wed Dec 31 2025 Arca Project <arca-project@ark-networks.net> - 0.1.0-1
