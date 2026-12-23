@@ -1,0 +1,28 @@
+{
+  "enabled": true,
+  "preferred": "{{ arca_boot_recovery_preferred_node }}",
+  "standby": "{{ arca_boot_recovery_standby_node }}",
+  "resource": "{{ drbd_resource_name }}",
+  "vg": "{{ lvm_vg_name }}",
+  "svm": "{{ arca_boot_recovery_svm }}",
+  "interface": "{{ arca_boot_recovery_interface }}",
+  "vip": "{{ arca_boot_recovery_vip }}",
+  "wait_seconds": {{ arca_boot_recovery_wait_seconds | int }},
+  "mounts": [
+    [
+      "{{ arca_boot_recovery_state_lv }}",
+      "{{ arca_boot_recovery_state_mount }}",
+      "{{ arca_boot_recovery_state_uuid.stdout | trim }}"
+    ],
+    [
+      "{{ arca_boot_recovery_root_lv }}",
+      "/exports/{{ arca_boot_recovery_svm }}",
+      "{{ arca_boot_recovery_root_uuid }}"
+    ]{% for item in arca_boot_recovery_data_uuids.results %},
+    [
+      "{{ item.item.status.lv_path.split('/') | last }}",
+      "{{ item.item.status.mount_path }}",
+      "{{ item.stdout | trim }}"
+    ]{% endfor %}
+  ]
+}

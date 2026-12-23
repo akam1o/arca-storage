@@ -46,6 +46,26 @@ drbd_sync_rate: 100M
 
 drbd_primary: "{{ inventory_hostname == 'node1' }}"
 
+# Single-active boot recovery for manually managed two-node DRBD pairs.
+# Enabled by default for fresh manual two-node deployments; skipped when
+# Pacemaker manages HA or the inventory is not two nodes. Set false to disable.
+arca_boot_recovery_enabled: true
+arca_boot_recovery_preferred_node: "{{ drbd_nodes[0].name }}"
+arca_boot_recovery_standby_node: "{{ drbd_nodes[1].name }}"
+arca_boot_recovery_wait_seconds: 1800
+arca_boot_recovery_state_lv: arca_state
+arca_boot_recovery_state_mount: /var/lib/arca-storage
+# Single-active boot recovery supports one host-network SVM.
+arca_boot_recovery_svm: >-
+  {{ (arca_runtime_svms | default([]) | first).name
+     if (arca_runtime_svms | default([]) | length > 0)
+     else (nfs_ganesha_tenants | default(['tenant_a']) | first) }}
+arca_boot_recovery_vip: >-
+  {{ (arca_runtime_svms | default([]) | first).ip_cidr
+     if (arca_runtime_svms | default([]) | length > 0)
+     else '' }}
+arca_boot_recovery_interface: "{{ ansible_default_ipv4.interface | default('eth0') }}"
+
 # Pacemaker/Corosync
 pacemaker_cluster_name: ha_cluster
 pacemaker_hacluster_password: changeme
@@ -68,6 +88,8 @@ pacemaker_cluster_bootstrap_node: "{{ pacemaker_nodes[0].name }}"
 # NOTE: STONITH is disabled by default. To enable, set to true and configure
 # appropriate STONITH devices for your environment (e.g., fence_ipmilan, fence_aws, etc.)
 pacemaker_enable_stonith: false
+# Set false only for manually managed DRBD pairs that do not use Pacemaker HA.
+pacemaker_bootstrap_enabled: true
 # Keep false for production. Set true only for isolated lab environments where
 # fencing is intentionally unavailable.
 pacemaker_allow_stonith_disabled_for_lab: false

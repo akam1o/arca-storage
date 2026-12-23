@@ -40,6 +40,11 @@ override_dh_auto_install:
 	install -d $(CURDIR)/debian/arca-storage/usr/lib/ocf/resource.d/local
 	install -m 0755 arca_storage/arca_storage/resources/pacemaker/NetnsVlan $(CURDIR)/debian/arca-storage/usr/lib/ocf/resource.d/local/NetnsVlan
 
+	# Single-active boot recovery
+	install -d $(CURDIR)/debian/arca-storage/usr/libexec/arca-storage
+	install -m 0755 contrib/boot_recovery/arca_boot.py $(CURDIR)/debian/arca-storage/usr/libexec/arca-storage/arca_boot.py
+	install -m 0644 arca_storage/arca_storage/resources/systemd/arca-boot-recovery.service $(CURDIR)/debian/arca-storage/lib/systemd/system/arca-boot-recovery.service
+
 override_dh_installsystemd:
 	dh_installsystemd --no-enable
 

@@ -1,0 +1,73 @@
+[tools]
+python = "3.12"
+uv = "0.13.4"
+
+[tasks.setup]
+description = "Create .venv and install Arca Storage with test dependencies"
+run = [
+  'uv venv --python "$(mise which python)" .venv',
+  'uv pip install --python .venv/bin/python -e "arca_storage[dev,openstack]"',
+]
+
+[tasks.test]
+description = "Run core Python unit and integration tests"
+dir = "arca_storage"
+run = '''
+if [ "$(uname -s)" = "Darwin" ] && ! command -v ip >/dev/null 2>&1; then
+  shim_dir="$(mktemp -d)"
+  trap 'rm -rf "$shim_dir"' EXIT
+  printf '#!/bin/sh\nexit 1\n' > "$shim_dir/ip"
+  chmod +x "$shim_dir/ip"
+  export PATH="$shim_dir:$PATH"
+fi
+../.venv/bin/python -m pytest tests/unit tests/integration -m 'not slow' --cov-config=.coveragerc-core --cov-fail-under=70
+'''
+
+[tasks.test-openstack]
+description = "Run OpenStack driver tests"
+dir = "arca_storage"
+run = '''
+if [ "$(uname -s)" = "Darwin" ] && ! command -v ip >/dev/null 2>&1; then
+  shim_dir="$(mktemp -d)"
+  trap 'rm -rf "$shim_dir"' EXIT
+  printf '#!/bin/sh\nexit 1\n' > "$shim_dir/ip"
+  chmod +x "$shim_dir/ip"
+  export PATH="$shim_dir:$PATH"
+fi
+../.venv/bin/python -m pytest tests/openstack -m 'not slow'
+'''
+
+[tasks.test-contrib]
+description = "Run standalone contrib test suites"
+run = [
+  'python -m unittest discover -s contrib/node_exporter',
+  'python -m unittest discover -s contrib/boot_recovery',
+]
+
+[tasks.lint]
+description = "Run Python lint, format, type, and security checks"
+dir = "arca_storage"
+run = [
+  '../.venv/bin/python -m ruff check .',
+  '../.venv/bin/python -m ruff format --check arca_storage tests --exclude "*.md"',
+  '../.venv/bin/python -m mypy arca_storage',
+  '../.venv/bin/python -m bandit -c pyproject.toml -r arca_storage --severity-level medium --confidence-level high',
+]
+
+[tasks.ansible-lint]
+description = "Run Ansible lint, YAML lint, and playbook syntax check"
+dir = "ansible"
+run = [
+  'uvx --from ansible-core ansible-galaxy collection install -r requirements.yml',
+  'uvx --from yamllint yamllint .',
+  'uvx --from ansible-lint ansible-lint site.yml',
+  'uvx --from ansible-core ansible-playbook -i inventory.ini site.yml --syntax-check',
+]
+
+[tasks.test-all]
+description = "Run all local test suites"
+depends = ["test", "test-openstack", "test-contrib"]
+
+[tasks.ci]
+description = "Run all local tests and lint checks used by CI"
+depends = ["test-all", "lint", "ansible-lint"]

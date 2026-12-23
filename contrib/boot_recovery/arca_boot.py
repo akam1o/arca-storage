@@ -27,6 +27,8 @@ def require(condition, message):
 
 
 def validate(c, host):
+    if "enabled" in c:
+        require(type(c["enabled"]) is bool, "Expected boolean enabled")
     for key in ("preferred", "standby", "resource", "vg", "interface", "svm"):
         require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", c[key]), key)
     require(
@@ -165,6 +167,9 @@ def mount_volumes(c, dev):
 
 def recover(c, host):
     validate(c, host)
+    if not c.get("enabled", True):
+        print("Boot recovery disabled by configuration", flush=True)
+        return
     guard(c)
     resource = c["resource"]
     dev = run("drbdadm", "sh-dev", resource)

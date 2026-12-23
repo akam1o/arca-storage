@@ -2,6 +2,7 @@
 Description=Recover a manually managed Arca DRBD pair at boot
 Wants=network-online.target
 After=network-online.target pacemaker.service drbd.service
+ConditionPathExists=/etc/arca-storage/boot-recovery.json
 ConditionPathExists=!/etc/arca-storage/boot-recovery.hold
 
 [Service]

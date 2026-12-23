@@ -57,6 +57,10 @@
         path: "{{ drbd_state_dir }}/{{ drbd_resource_name }}.md-created"
       register: drbd_md_marker
 
+    - name: Record whether DRBD metadata existed before bootstrap
+      ansible.builtin.set_fact:
+        drbd_preexisting_metadata: "{{ drbd_md_marker.stat.exists }}"
+
     # Validate resource configuration before (re)creating metadata.
     - name: Dump DRBD resource configuration
       ansible.builtin.command:

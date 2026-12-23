@@ -14,7 +14,7 @@ Arca Storageは、Linux標準技術を使用してNetApp ONTAPのようなSVM機
 
 - **マルチプロトコル**: NFS v4.1 / v4.2 (デフォルト)、オプションでNFSv3サポート
 - **マルチテナンシー**: SVMごとの Ganesha bind アドレス分離。必要に応じて Network Namespace/VLAN 分離も利用可能
-- **高可用性**: Pacemakerベースのアクティブ/アクティブ・フェイルオーバー
+- **高可用性**: Pacemakerベースのアクティブ/アクティブ・フェイルオーバー。手動管理の2ノードDRBD構成では[単一アクティブ起動リカバリ](contrib/boot_recovery/README.md)がデフォルトで有効になります（Pacemaker管理のHAはPacemakerに委ねます）
 - **データ効率**: LVM Thin Provisioningによるオーバーコミット
 - **クライアント統合**: Kubernetes (CSI)（[ドキュメント](csi-arca-storage/README.ja.md)）および OpenStack（[Cinder NFS Driver](docs/openstack-cinder.ja.md)、[Manila](docs/openstack-manila.ja.md)）サポート
 

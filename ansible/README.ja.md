@@ -76,10 +76,21 @@ ansible-playbook -i inventory.ini site.yml --tags networkd_vip
 確認済みの稼働系にだけ VIP を復元してください。両台に VIP を固定設定しないでください。
 VIP の所有権は引き続き Pacemaker または手動切り替え手順で管理します。
 
+### 起動リカバリのデフォルト
+
+新規に構築する手動管理の2ノードDRBD構成（`pacemaker_bootstrap_enabled: false`）では、`boot-recovery` ロールが優先ノードとファイルシステムUUIDを含む `/etc/arca-storage/boot-recovery.json` を生成し、両ノードで `arca-boot-recovery.service` を有効化します。明示的に無効化する場合は `arca_boot_recovery_enabled: false` を設定してください。Pacemaker管理のHA、単一ノード、既存環境のアップグレードでは現在の設定を維持します。パッケージインストールだけではユニットを有効化しません。
+
+- SVM/インターフェイス: `arca_boot_recovery_svm`, `arca_boot_recovery_interface`, `arca_boot_recovery_vip`
+- 優先/待機ノード: `arca_boot_recovery_preferred_node`, `arca_boot_recovery_standby_node`
+- 状態ファイルシステム: `arca_boot_recovery_state_lv`, `arca_boot_recovery_state_mount`
+
+リカバリ設定を生成する前に、プライマリ上で状態LVとSVMルートファイルシステムがマウントされている必要があります。
+
 ### ブートストラップ向けのデフォルト
 
 ランタイムでのドリフトを避けるため、`group_vars/all.yml` ではデフォルトで以下を無効化しています：
 
+- `pacemaker_bootstrap_enabled: true`（Pacemakerを使わない手動DRBD構成のみfalse）
 - `pacemaker_create_resources: false`
 - `nfs_ganesha_render_tenant_configs: false`
 - `lvm_create_tenant_volume: false`

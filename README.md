@@ -14,7 +14,7 @@ Arca Storage is a Software-Defined Storage system that provides NetApp ONTAP-lik
 
 - **Multi-protocol**: NFS v4.1 / v4.2 (default), with optional NFSv3 support
 - **Multi-tenancy**: Per-SVM Ganesha bind addresses, with optional Network Namespace/VLAN isolation
-- **High Availability**: Pacemaker-based Active/Active failover. Manually managed DRBD pairs can opt into [single-active boot recovery](contrib/boot_recovery/README.md).
+- **High Availability**: Pacemaker-based Active/Active failover. Manually managed two-node DRBD pairs enable [single-active boot recovery](contrib/boot_recovery/README.md) by default; Pacemaker-managed HA delegates to Pacemaker.
 - **Data Efficiency**: LVM Thin Provisioning with overcommit
 - **Client Integration**: Kubernetes (CSI) ([docs](csi-arca-storage/README.md)) and OpenStack ([Cinder NFS Driver](docs/openstack-cinder.md), [Manila](docs/openstack-manila.md)) support
 

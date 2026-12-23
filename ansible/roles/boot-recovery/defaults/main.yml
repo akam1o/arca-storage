@@ -1,0 +1,11 @@
+---
+# Single-active boot recovery for manually managed two-node DRBD pairs.
+# Enabled by default for fresh manual two-node deployments. Pacemaker-managed
+# and single-node deployments are skipped. Set to false to disable explicitly.
+arca_boot_recovery_enabled: true
+arca_boot_recovery_service_name: arca-boot-recovery
+arca_boot_recovery_config_path: /etc/arca-storage/boot-recovery.json
+arca_boot_recovery_wait_seconds: 1800
+arca_boot_recovery_state_lv: arca_state
+arca_boot_recovery_state_mount: /var/lib/arca-storage
+arca_boot_recovery_interface: "{{ ansible_default_ipv4.interface | default('eth0') }}"

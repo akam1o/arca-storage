@@ -12,6 +12,15 @@ promotion after the check. Never run another promotion mechanism, change the
 preferred host independently, or promote manually while recovery is armed.
 This service doesn't manage shutdown, failover, or client lock recovery.
 
+As of v0.12.0 the DEB/RPM packages include the service and script at
+`/usr/lib/systemd/system/arca-boot-recovery.service` and
+`/usr/libexec/arca-storage/arca_boot.py`. The Ansible playbook enables recovery
+by default for fresh manually managed two-node DRBD deployments: it records the
+preferred node and filesystem UUIDs in `/etc/arca-storage/boot-recovery.json`
+and enables the unit on both nodes. Set `arca_boot_recovery_enabled: false` to
+disable it explicitly. Pacemaker-managed HA, single-node inventories, and
+upgraded existing deployments keep their current behavior.
+
 ## Prerequisites
 
 - Identical configuration on both nodes, stable distinct hostnames, single-primary
@@ -53,7 +62,16 @@ Replace every example value. Update the list whenever volumes change.
 ```
 
 Save the configuration as root-owned `/etc/arca-storage/boot-recovery.json`
-on both hosts. From this directory install on both hosts for the next boot.
+on both hosts. With the package installed, only enabling the unit is needed;
+the Ansible role generates this file and enables the unit for you.
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable arca-boot-recovery.service
+```
+
+To install from this directory without packages, install the script and unit
+manually instead:
 
 ```sh
 sudo install -m 0755 arca_boot.py /usr/local/sbin/arca_boot.py
@@ -61,6 +79,9 @@ sudo install -m 0644 arca-boot-recovery.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable arca-boot-recovery.service
 ```
+
+An `"enabled": false` entry in the JSON file also makes the service exit
+without touching storage. The unit remains disabled on package installation.
 
 Test first on an isolated pair. Boot the preferred host alone and verify
 it stays Secondary. Boot its peer within the wait window, watch synchronization
