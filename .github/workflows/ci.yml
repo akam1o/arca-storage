@@ -16,6 +16,13 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - run: python3 -m unittest discover -s contrib/node_exporter
 
+  boot-recovery:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: python3 -m unittest discover -s contrib/boot_recovery
+      - run: systemd-analyze verify contrib/boot_recovery/arca-boot-recovery.service
+
   python-tests:
     uses: ./.github/workflows/python-tests.yml
 
