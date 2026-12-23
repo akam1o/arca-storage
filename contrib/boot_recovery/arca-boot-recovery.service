@@ -1,0 +1,15 @@
+[Unit]
+Description=Recover a manually managed Arca DRBD pair at boot
+Wants=network-online.target
+After=network-online.target pacemaker.service drbd.service
+ConditionPathExists=!/etc/arca-storage/boot-recovery.hold
+
+[Service]
+Type=exec
+Environment=LC_ALL=C
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/arca_boot.py /etc/arca-storage/boot-recovery.json
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
