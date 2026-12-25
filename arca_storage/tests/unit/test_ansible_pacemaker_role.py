@@ -36,12 +36,29 @@ def test_pacemaker_resources_use_argv_for_pcs_commands(repo_root):
 
     assert "ansible.builtin.command: >" not in content
     assert "ansible.builtin.command: pcs" not in content
-    assert content.count("argv:") == 15
+    assert content.count("argv:") == 27
     assert "drbd_resource={{ drbd_resource_name }}" in content
     assert "device={{ pacemaker_fs_device | default" in content
     assert "ocf:local:NetnsVlan" not in content
     assert "ocf:{{ pacemaker_ra_vendor }}:NetnsVlan" in content
     assert "systemd:nfs-ganesha@{{ pacemaker_ganesha_instance" in content
+    assert "- notify" in content
+    assert "ms_drbd_r0" in content and "notify=true" in content
+    assert "ocf:heartbeat:LVM-activate" in content
+    assert "vg_access_mode=tagging" in content
+    assert "fs_state" in content
+    assert "api_tenant_a" in content
+    assert "pacemaker_extra_filesystems" in content
+
+
+def test_lvm_role_initializes_volume_list_filter(repo_root):
+    tasks = (repo_root / "ansible/roles/lvm/tasks/main.yml").read_text(encoding="utf-8")
+    group_vars = (repo_root / "ansible/group_vars/all.yml").read_text(encoding="utf-8")
+
+    assert "Configure LVM volume_list filter for Pacemaker LVM-activate" in tasks
+    assert "volume_list = [ ]" in tasks
+    assert "pacemaker_manage_state_filesystem: true" in group_vars
+    assert "pacemaker_manage_api_resource: true" in group_vars
 
 
 def test_pacemaker_resources_validate_variable_inputs(repo_root):
@@ -74,13 +91,18 @@ def test_pacemaker_fencing_profiles_and_watchdog_preflight(repo_root):
     assert "fence_watchdog" in tasks
     assert "pacemaker_fencing_mode: none" in group_vars
     assert "pacemaker_fencing_mode" in group_vars
-    assert "pacemaker_watchdog_timeout_seconds: 15" in group_vars
-    assert "pacemaker_stonith_watchdog_timeout: 30" in group_vars
+    assert "pacemaker_watchdog_timeout_seconds: 35" in group_vars
+    assert "pacemaker_stonith_watchdog_timeout: 80" in group_vars
+    assert "pacemaker_sbd_watchdog_timeout: 35" in group_vars
+    assert 'pacemaker_watchdog_module: ""' in group_vars
+    assert "pacemaker_sbd_packages" in group_vars
     assert 'pacemaker_qdevice_host: ""' in group_vars
     assert "in ['none', 'watchdog_qdevice']" in fencing
     assert "'watchdog'" not in fencing
     assert "Check watchdog device exists" in fencing
     assert "softdog" in fencing
+    assert "sbd" in fencing
+    assert "pacemaker_watchdog_module" in fencing
     assert "pacemaker_fencing_devices" not in fencing
 
 
@@ -125,7 +147,7 @@ def test_qnetd_role_and_playbook_cover_lightweight_tiebreaker(repo_root):
     assert "1 vCPU, 256 MB RAM, 1 GB disk" in defaults
     assert "pcs" in tasks
     assert "qdevice" in tasks
-    assert "status" in tasks
+    assert "timedatectl" in tasks
     assert "setup" in tasks
     assert "firewall-cmd" in tasks
     assert "# [qnetd]" in inventory
@@ -153,10 +175,15 @@ def test_qnetd_role_supports_active_passive_ha_with_keepalived_vip(repo_root):
     assert "qnetd_ha_primary" in defaults
     assert "qnetd_ha_secondary" in defaults
     assert "keepalived" in tasks
-    assert "ansible.posix.synchronize" in tasks
+    assert "ansible.builtin.fetch" in tasks
     assert "qnetd_ha_primary" in tasks
     assert "qnetd_ha_secondary" in tasks
     assert "add-protocol=vrrp" in tasks
+    assert "qnetd_notify_script_path" in tasks
+    assert "qnetd_keepalived_dropin_path" in tasks
+    assert "ExecStopPost" in tasks
+    assert "enable_script_security" in template
+    assert "script_user root" in template
     assert "notify_master" in template
     assert "notify_backup" in template
     assert "virtual_ipaddress" in template

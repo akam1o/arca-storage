@@ -95,8 +95,14 @@ pacemaker_enable_stonith: false
 #                      (recommended for 2-node production)
 pacemaker_fencing_mode: none
 pacemaker_watchdog_device: /dev/watchdog
-pacemaker_watchdog_timeout_seconds: 15
-pacemaker_stonith_watchdog_timeout: 30
+# Optional kernel module to load the watchdog device (for example i6300esb on
+# Proxmox/KVM VMs). Leave empty if the watchdog is built in or already loaded.
+pacemaker_watchdog_module: ""
+pacemaker_watchdog_timeout_seconds: 35
+pacemaker_stonith_watchdog_timeout: 80
+pacemaker_sbd_watchdog_timeout: 35
+pacemaker_sbd_packages:
+  - sbd
 pacemaker_allow_softdog_watchdog_for_lab: false
 pacemaker_fence_watchdog_resource: false
 # Quorum device (corosync-qdevice / qnetd) for watchdog_qdevice.
@@ -137,6 +143,19 @@ pacemaker_netnsvlan_prefix: 24
 pacemaker_netnsvlan_gw: "192.168.10.1"
 pacemaker_netnsvlan_mtu: 9000
 pacemaker_ganesha_instance: "tenant_a"
+# Additional Pacemaker-managed resources for a real Arca deployment.
+pacemaker_manage_state_filesystem: true
+pacemaker_state_device: "/dev/{{ lvm_vg_name }}/arca_state"
+pacemaker_state_directory: /var/lib/arca-storage
+pacemaker_extra_filesystems: []
+# Example data volume mount:
+# pacemaker_extra_filesystems:
+#   - name: fs_data_tenant_a
+#     device: /dev/vg_pool_01/vol-victoriametrics-data-...
+#     directory: /exports/victoriametrics/data
+#     fstype: xfs
+pacemaker_manage_api_resource: true
+pacemaker_api_service_name: arca-storage-api
 
 # NFS-Ganesha
 nfs_ganesha_export_dir: /exports

@@ -31,9 +31,35 @@
       - (pacemaker_netnsvlan_mtu | default(9000) | int) >= 68
       - (pacemaker_netnsvlan_mtu | default(9000) | int) <= 65535
       - (pacemaker_ganesha_instance | default('tenant_a') | string) is match('^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
+      - >-
+        not (pacemaker_manage_state_filesystem | default(true) | bool) or
+        ((pacemaker_state_device | default('/dev/' ~ lvm_vg_name ~ '/arca_state') | string)
+        is match('^/dev/(?!.*(^|/)\.\.?($|/))[A-Za-z0-9._/+:-]+$'))
+      - >-
+        not (pacemaker_manage_state_filesystem | default(true) | bool) or
+        ((pacemaker_state_directory | default('/var/lib/arca-storage') | string)
+        is match('^/(?!$)(?!.*(^|/)\.\.?($|/))[A-Za-z0-9._/+:-]+$'))
+      - >-
+        not (pacemaker_manage_api_resource | default(true) | bool) or
+        ((pacemaker_api_service_name | default('arca-storage-api') | string)
+        is match('^[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}$'))
     fail_msg: >-
       Pacemaker resource inputs must use safe resource names, /dev devices,
       absolute export paths, IPv4 network settings, and safe systemd instance names.
+
+- name: Validate extra filesystem resource definitions
+  ansible.builtin.assert:
+    that:
+      - item.name is defined and (item.name | string) is match('^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
+      - item.device is defined and (item.device | string) is match('^/dev/(?!.*(^|/)\.\.?($|/))[A-Za-z0-9._/+:-]+$')
+      - item.directory is defined and (item.directory | string) is match('^/(?!$)(?!.*(^|/)\.\.?($|/))[A-Za-z0-9._/+:-]+$')
+      - (item.fstype | default('xfs') | string) is match('^[a-z0-9]+$')
+    fail_msg: >-
+      Each pacemaker_extra_filesystems item must define name, /dev device,
+      absolute directory, and a simple fstype.
+  loop: "{{ pacemaker_extra_filesystems | default([]) }}"
+  loop_control:
+    label: "{{ item.name | default('unnamed') }}"
 
 - name: Check if DRBD master resource exists
   ansible.builtin.command:
@@ -66,6 +92,10 @@
           - monitor
           - interval=15s
           - role=Master
+          - op
+          - notify
+          - interval=0s
+          - timeout=90s
       register: pacemaker_pcs_drbd_create
       changed_when: pacemaker_pcs_drbd_create.rc == 0
 
@@ -83,6 +113,173 @@
           - clone-node-max=1
       register: pacemaker_pcs_drbd_master
       changed_when: pacemaker_pcs_drbd_master.rc == 0
+
+- name: Check DRBD clone notify meta
+  ansible.builtin.command:
+    argv:
+      - pcs
+      - resource
+      - config
+      - ms_drbd_r0
+  register: pacemaker_drbd_notify_meta_check
+  changed_when: false
+  failed_when: false
+  run_once: true
+  delegate_to: "{{ pacemaker_cluster_bootstrap_node | default(pacemaker_nodes[0].name) }}"
+
+- name: Set DRBD clone notify meta
+  ansible.builtin.command:
+    argv:
+      - pcs
+      - resource
+      - meta
+      - ms_drbd_r0
+      - notify=true
+  register: pacemaker_pcs_drbd_notify_meta
+  changed_when: pacemaker_pcs_drbd_notify_meta.rc == 0
+  when: "'notify=true' not in (pacemaker_drbd_notify_meta_check.stdout | default(''))"
+  run_once: true
+  delegate_to: "{{ pacemaker_cluster_bootstrap_node | default(pacemaker_nodes[0].name) }}"
+
+- name: Check if LVM VG resource exists
+  ansible.builtin.command:
+    argv:
+      - pcs
+      - resource
+      - show
+      - lvm_vg
+  register: pacemaker_lvm_vg_check
+  changed_when: false
+  failed_when: false
+  run_once: true
+  delegate_to: "{{ pacemaker_cluster_bootstrap_node | default(pacemaker_nodes[0].name) }}"
+
+- name: Create LVM VG resource
+  ansible.builtin.command:
+    argv:
+      - pcs
+      - resource
+      - create
+      - lvm_vg
+      - ocf:heartbeat:LVM-activate
+      - "vgname={{ lvm_vg_name }}"
+      - vg_access_mode=tagging
+      - op
+      - monitor
+      - interval=30s
+  register: pacemaker_pcs_lvm_vg_create
+  changed_when: pacemaker_pcs_lvm_vg_create.rc == 0
+  when: pacemaker_lvm_vg_check.rc != 0
+  run_once: true
+  delegate_to: "{{ pacemaker_cluster_bootstrap_node | default(pacemaker_nodes[0].name) }}"
+
+- name: Check if state Filesystem resource exists
+  ansible.builtin.command:
+    argv:
+      - pcs
+      - resource
+      - show
+      - fs_state
+  register: pacemaker_state_fs_check
+  changed_when: false
+  failed_when: false
+  run_once: true
+  delegate_to: "{{ pacemaker_cluster_bootstrap_node | default(pacemaker_nodes[0].name) }}"
+  when: pacemaker_manage_state_filesystem | default(true) | bool
+
+- name: Create state Filesystem resource
+  ansible.builtin.command:
+    argv:
+      - pcs
+      - resource
+      - create
+      - fs_state
+      - ocf:heartbeat:Filesystem
+      - "device={{ pacemaker_state_device | default('/dev/' ~ lvm_vg_name ~ '/arca_state') }}"
+      - "directory={{ pacemaker_state_directory | default('/var/lib/arca-storage') }}"
+      - fstype=xfs
+      - op
+      - monitor
+      - interval=10s
+  register: pacemaker_pcs_state_fs_create
+  changed_when: pacemaker_pcs_state_fs_create.rc == 0
+  when:
+    - pacemaker_manage_state_filesystem | default(true) | bool
+    - pacemaker_state_fs_check.rc != 0
+  run_once: true
+  delegate_to: "{{ pacemaker_cluster_bootstrap_node | default(pacemaker_nodes[0].name) }}"
+
+- name: Check if extra Filesystem resources exist
+  ansible.builtin.command:
+    argv:
+      - pcs
+      - resource
+      - show
+      - "{{ item.name }}"
+  register: pacemaker_extra_fs_checks
+  changed_when: false
+  failed_when: false
+  loop: "{{ pacemaker_extra_filesystems | default([]) }}"
+  loop_control:
+    label: "{{ item.name }}"
+  run_once: true
+  delegate_to: "{{ pacemaker_cluster_bootstrap_node | default(pacemaker_nodes[0].name) }}"
+
+- name: Create extra Filesystem resources
+  ansible.builtin.command:
+    argv:
+      - pcs
+      - resource
+      - create
+      - "{{ item.item.name }}"
+      - ocf:heartbeat:Filesystem
+      - "device={{ item.item.device }}"
+      - "directory={{ item.item.directory }}"
+      - "fstype={{ item.item.fstype | default('xfs') }}"
+      - op
+      - monitor
+      - interval=10s
+  register: pacemaker_pcs_extra_fs_create
+  changed_when: pacemaker_pcs_extra_fs_create.rc == 0
+  loop: "{{ pacemaker_extra_fs_checks.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when: item.rc != 0
+  run_once: true
+  delegate_to: "{{ pacemaker_cluster_bootstrap_node | default(pacemaker_nodes[0].name) }}"
+
+- name: Check if API resource exists
+  ansible.builtin.command:
+    argv:
+      - pcs
+      - resource
+      - show
+      - api_tenant_a
+  register: pacemaker_api_resource_check
+  changed_when: false
+  failed_when: false
+  run_once: true
+  delegate_to: "{{ pacemaker_cluster_bootstrap_node | default(pacemaker_nodes[0].name) }}"
+  when: pacemaker_manage_api_resource | default(true) | bool
+
+- name: Create API resource
+  ansible.builtin.command:
+    argv:
+      - pcs
+      - resource
+      - create
+      - api_tenant_a
+      - "systemd:{{ pacemaker_api_service_name | default('arca-storage-api') }}"
+      - op
+      - monitor
+      - interval=10s
+  register: pacemaker_pcs_api_create
+  changed_when: pacemaker_pcs_api_create.rc == 0
+  when:
+    - pacemaker_manage_api_resource | default(true) | bool
+    - pacemaker_api_resource_check.rc != 0
+  run_once: true
+  delegate_to: "{{ pacemaker_cluster_bootstrap_node | default(pacemaker_nodes[0].name) }}"
 
 - name: Check if Filesystem resource exists
   ansible.builtin.command:
@@ -184,6 +381,19 @@
   run_once: true
   delegate_to: "{{ pacemaker_cluster_bootstrap_node | default(pacemaker_nodes[0].name) }}"
 
+- name: Build Pacemaker resource group members
+  ansible.builtin.set_fact:
+    pacemaker_group_members: >-
+      {{
+        ['lvm_vg']
+        + (['fs_state'] if (pacemaker_manage_state_filesystem | default(true) | bool) else [])
+        + ['fs_tenant_a']
+        + (pacemaker_extra_filesystems | default([]) | map(attribute='name') | list)
+        + ['netns_tenant_a']
+        + (['api_tenant_a'] if (pacemaker_manage_api_resource | default(true) | bool) else [])
+        + ['ganesha_tenant_a']
+      }}
+
 - name: Check if resource group exists
   ansible.builtin.command:
     argv:
@@ -200,18 +410,39 @@
 
 - name: Create resource group
   ansible.builtin.command:
-    argv:
-      - pcs
-      - resource
-      - group
-      - add
-      - g_svm_tenant_a
-      - fs_tenant_a
-      - netns_tenant_a
-      - ganesha_tenant_a
+    argv: "{{ ['pcs', 'resource', 'group', 'add', 'g_svm_tenant_a'] + pacemaker_group_members }}"
   register: pacemaker_pcs_group_create
   changed_when: pacemaker_pcs_group_create.rc == 0
   when: pacemaker_group_check.rc != 0
+  run_once: true
+  delegate_to: "{{ pacemaker_cluster_bootstrap_node | default(pacemaker_nodes[0].name) }}"
+
+- name: Check if order constraint (DRBD before LVM) exists
+  ansible.builtin.command:
+    argv:
+      - pcs
+      - constraint
+      - show
+      - order
+      - ms_drbd_r0:promote
+      - lvm_vg:start
+  register: pacemaker_lvm_order_constraint_check
+  changed_when: false
+  failed_when: false
+  run_once: true
+  delegate_to: "{{ pacemaker_cluster_bootstrap_node | default(pacemaker_nodes[0].name) }}"
+
+- name: Create order constraint (DRBD before LVM)
+  ansible.builtin.command:
+    argv:
+      - pcs
+      - constraint
+      - order
+      - ms_drbd_r0:promote
+      - lvm_vg:start
+  register: pacemaker_pcs_lvm_order_constraint
+  changed_when: pacemaker_pcs_lvm_order_constraint.rc == 0
+  when: pacemaker_lvm_order_constraint_check.rc != 0
   run_once: true
   delegate_to: "{{ pacemaker_cluster_bootstrap_node | default(pacemaker_nodes[0].name) }}"
 

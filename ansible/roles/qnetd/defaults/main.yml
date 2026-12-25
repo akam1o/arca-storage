@@ -31,4 +31,8 @@ qnetd_ha_secondary: >-
 qnetd_ha_primary_priority: 150
 qnetd_ha_secondary_priority: 100
 qnetd_state_dir: /etc/corosync/qnetd
+qnetd_state_bundle_remote: /tmp/arca-qnetd-state.tgz
+qnetd_state_bundle_local: /tmp/arca-qnetd-state.tgz
 qnetd_keepalived_conf_path: /etc/keepalived/keepalived.conf
+qnetd_keepalived_dropin_path: /etc/systemd/system/keepalived.service.d/10-arca-qnetd.conf
+qnetd_notify_script_path: /usr/local/sbin/qnetd-keepalived-notify.sh
