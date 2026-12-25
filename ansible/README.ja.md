@@ -111,6 +111,22 @@ ansible-playbook -i inventory.ini site.yml --tags arca_cli,arca_runtime \
   -e arca_runtime_enabled=true
 ```
 
+### Pacemaker 管理リソース
+
+`pacemaker_create_resources: true` の場合、ロールは `lvm_vg`（`LVM-activate`, `vg_access_mode=tagging`）、`notify=true` と notify 操作を持つ DRBD クローン、状態ファイルシステム（`fs_state`）、テナントファイルシステム、追加ファイルシステム、NetnsVlan、API の systemd リソース（`api_tenant_a`）、NFS-Ganesha をグループとして作成します。`lvm` ロールは `LVM-activate` の排他アクティベーションに必要な `activation/volume_list = [ ]` を `/etc/lvm/lvm.conf` に設定します。
+
+実行時のデータボリュームマウントは `pacemaker_extra_filesystems` で追加できます：
+
+```yaml
+pacemaker_extra_filesystems:
+  - name: fs_data_tenant_a
+    device: /dev/vg_pool_01/vol-victoriametrics-data-4ba7e850b27cd320
+    directory: /exports/victoriametrics/data
+    fstype: xfs
+```
+
+`pacemaker_manage_state_filesystem: false` や `pacemaker_manage_api_resource: false` でそれぞれのリソース作成をスキップできます。
+
 ## STONITH設定
 デフォルトでは `pacemaker_enable_stonith: false` と `pacemaker_fencing_mode: none` に設定されており、`site.yml` は STONITH が有効か、隔離された検証環境向けに `pacemaker_allow_stonith_disabled_for_lab: true` が明示されていない限り fail-fast します。
 

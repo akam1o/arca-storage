@@ -143,6 +143,19 @@ pacemaker_netnsvlan_prefix: 24
 pacemaker_netnsvlan_gw: "192.168.10.1"
 pacemaker_netnsvlan_mtu: 9000
 pacemaker_ganesha_instance: "tenant_a"
+# Additional Pacemaker-managed resources for a real Arca deployment.
+pacemaker_manage_state_filesystem: true
+pacemaker_state_device: "/dev/{{ lvm_vg_name }}/arca_state"
+pacemaker_state_directory: /var/lib/arca-storage
+pacemaker_extra_filesystems: []
+# Example data volume mount:
+# pacemaker_extra_filesystems:
+#   - name: fs_data_tenant_a
+#     device: /dev/vg_pool_01/vol-victoriametrics-data-...
+#     directory: /exports/victoriametrics/data
+#     fstype: xfs
+pacemaker_manage_api_resource: true
+pacemaker_api_service_name: arca-storage-api
 
 # NFS-Ganesha
 nfs_ganesha_export_dir: /exports

@@ -36,12 +36,29 @@ def test_pacemaker_resources_use_argv_for_pcs_commands(repo_root):
 
     assert "ansible.builtin.command: >" not in content
     assert "ansible.builtin.command: pcs" not in content
-    assert content.count("argv:") == 15
+    assert content.count("argv:") == 27
     assert "drbd_resource={{ drbd_resource_name }}" in content
     assert "device={{ pacemaker_fs_device | default" in content
     assert "ocf:local:NetnsVlan" not in content
     assert "ocf:{{ pacemaker_ra_vendor }}:NetnsVlan" in content
     assert "systemd:nfs-ganesha@{{ pacemaker_ganesha_instance" in content
+    assert "- notify" in content
+    assert "ms_drbd_r0" in content and "notify=true" in content
+    assert "ocf:heartbeat:LVM-activate" in content
+    assert "vg_access_mode=tagging" in content
+    assert "fs_state" in content
+    assert "api_tenant_a" in content
+    assert "pacemaker_extra_filesystems" in content
+
+
+def test_lvm_role_initializes_volume_list_filter(repo_root):
+    tasks = (repo_root / "ansible/roles/lvm/tasks/main.yml").read_text(encoding="utf-8")
+    group_vars = (repo_root / "ansible/group_vars/all.yml").read_text(encoding="utf-8")
+
+    assert "Configure LVM volume_list filter for Pacemaker LVM-activate" in tasks
+    assert "volume_list = [ ]" in tasks
+    assert "pacemaker_manage_state_filesystem: true" in group_vars
+    assert "pacemaker_manage_api_resource: true" in group_vars
 
 
 def test_pacemaker_resources_validate_variable_inputs(repo_root):

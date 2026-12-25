@@ -30,6 +30,13 @@
     name: lvm2
     state: present
 
+- name: Configure LVM volume_list filter for Pacemaker LVM-activate
+  ansible.builtin.lineinfile:
+    path: /etc/lvm/lvm.conf
+    regexp: '^\s*volume_list\s*='
+    line: "    volume_list = [ ]"
+    insertafter: '^\s*auto_activation_volume_list\s*='
+
 - name: Check if physical volume exists
   ansible.builtin.command:
     argv:

@@ -113,6 +113,22 @@ ansible-playbook -i inventory.ini site.yml --tags arca_cli,arca_runtime \
   -e arca_runtime_enabled=true
 ```
 
+### Pacemaker-managed resources
+
+When `pacemaker_create_resources: true`, the role creates a group containing `lvm_vg` (`LVM-activate` with `vg_access_mode=tagging`), the DRBD clone with `notify=true` and a notify operation, the state filesystem (`fs_state`), the tenant filesystem, optional extra filesystems, the network namespace VLAN, the API systemd resource (`api_tenant_a`), and NFS-Ganesha. The `lvm` role initializes `activation/volume_list = [ ]` in `/etc/lvm/lvm.conf`, which `LVM-activate` requires for exclusive activation without clvmd.
+
+Add runtime data volume mounts with `pacemaker_extra_filesystems`:
+
+```yaml
+pacemaker_extra_filesystems:
+  - name: fs_data_tenant_a
+    device: /dev/vg_pool_01/vol-victoriametrics-data-4ba7e850b27cd320
+    directory: /exports/victoriametrics/data
+    fstype: xfs
+```
+
+Set `pacemaker_manage_state_filesystem: false` or `pacemaker_manage_api_resource: false` to skip those resources.
+
 ## STONITH Configuration
 By default, `pacemaker_enable_stonith: false` and `pacemaker_fencing_mode: none` are set, and `site.yml` fails fast unless STONITH is enabled or `pacemaker_allow_stonith_disabled_for_lab: true` is explicitly set for an isolated lab.
 
