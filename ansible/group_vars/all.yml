@@ -95,8 +95,14 @@ pacemaker_enable_stonith: false
 #                      (recommended for 2-node production)
 pacemaker_fencing_mode: none
 pacemaker_watchdog_device: /dev/watchdog
-pacemaker_watchdog_timeout_seconds: 15
-pacemaker_stonith_watchdog_timeout: 30
+# Optional kernel module to load the watchdog device (for example i6300esb on
+# Proxmox/KVM VMs). Leave empty if the watchdog is built in or already loaded.
+pacemaker_watchdog_module: ""
+pacemaker_watchdog_timeout_seconds: 35
+pacemaker_stonith_watchdog_timeout: 80
+pacemaker_sbd_watchdog_timeout: 35
+pacemaker_sbd_packages:
+  - sbd
 pacemaker_allow_softdog_watchdog_for_lab: false
 pacemaker_fence_watchdog_resource: false
 # Quorum device (corosync-qdevice / qnetd) for watchdog_qdevice.

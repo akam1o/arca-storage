@@ -26,6 +26,69 @@
       pacemaker_qdevice_host.
   when: pacemaker_bootstrap_enabled | default(true) | bool
 
+- name: Install SBD packages for watchdog fencing
+  ansible.builtin.package:
+    name: "{{ pacemaker_sbd_packages | default(['sbd']) }}"
+    state: present
+  when: (pacemaker_fencing_mode | default('none')) == 'watchdog_qdevice'
+
+- name: Load watchdog kernel module
+  ansible.builtin.command:
+    argv:
+      - modprobe
+      - "{{ pacemaker_watchdog_module }}"
+  changed_when: false
+  when:
+    - (pacemaker_fencing_mode | default('none')) == 'watchdog_qdevice'
+    - (pacemaker_watchdog_module | default('') | string | length) > 0
+
+- name: Install watchdog module boot service
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ pacemaker_watchdog_module }}-watchdog.service"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Load {{ pacemaker_watchdog_module }} watchdog module
+      Before=corosync.service pacemaker.service sbd.service
+      After=systemd-modules-load.service
+
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/sbin/modprobe {{ pacemaker_watchdog_module }}
+      RemainAfterExit=yes
+
+      [Install]
+      WantedBy=multi-user.target
+  register: pacemaker_watchdog_module_unit
+  when:
+    - (pacemaker_fencing_mode | default('none')) == 'watchdog_qdevice'
+    - (pacemaker_watchdog_module | default('') | string | length) > 0
+
+- name: Enable watchdog module boot service
+  ansible.builtin.systemd:
+    name: "{{ pacemaker_watchdog_module }}-watchdog.service"
+    enabled: true
+    daemon_reload: true
+  when:
+    - (pacemaker_fencing_mode | default('none')) == 'watchdog_qdevice'
+    - (pacemaker_watchdog_module | default('') | string | length) > 0
+
+- name: Configure SBD watchdog timeout
+  ansible.builtin.lineinfile:
+    path: /etc/default/sbd
+    regexp: '^SBD_WATCHDOG_TIMEOUT='
+    line: "SBD_WATCHDOG_TIMEOUT={{ pacemaker_sbd_watchdog_timeout | default(35) }}"
+    create: false
+  when: (pacemaker_fencing_mode | default('none')) == 'watchdog_qdevice'
+
+- name: Ensure SBD service is enabled
+  ansible.builtin.systemd:
+    name: sbd
+    enabled: true
+  when: (pacemaker_fencing_mode | default('none')) == 'watchdog_qdevice'
+
 - name: Check watchdog device exists
   ansible.builtin.stat:
     path: "{{ pacemaker_watchdog_device | default('/dev/watchdog') }}"

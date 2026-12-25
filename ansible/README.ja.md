@@ -123,7 +123,7 @@ ansible-playbook -i inventory.ini site.yml --tags arca_cli,arca_runtime \
 | `none` | ラボ専用（明示的な opt-out が必要） |
 | `watchdog_qdevice` | **2ノード本番の推奨構成**。watchdog-only fencing に軽量な corosync-qnetd のタイブレーカーを追加し、ネットワーク分断時のスプリットブレインを防ぐ |
 
-`watchdog_qdevice` では各 VM に watchdog デバイス（QEMU の `i6300esb` や virtio-watchdog など）が必要です。ロールは `/dev/watchdog` を検証し、`pacemaker_allow_softdog_watchdog_for_lab=true` でない限り `softdog` を拒否します。デフォルト値は `pacemaker_watchdog_timeout_seconds: 15`、`pacemaker_stonith_watchdog_timeout: 30` です。
+`watchdog_qdevice` では各 VM に watchdog デバイス（QEMU の `i6300esb` や virtio-watchdog など）が必要です。ロールは `/dev/watchdog` を検証し、`pacemaker_allow_softdog_watchdog_for_lab=true` でない限り `softdog` を拒否します。Proxmox/KVM VM では `pacemaker_watchdog_module: i6300esb` を設定すると、モジュールのロードと起動時ローダーのインストールを行います（Ubuntu カーネルは `i6300esb` を自動ロード対象から外しています）。またロールは SBD をインストールし、`SBD_WATCHDOG_TIMEOUT` を `pacemaker_sbd_watchdog_timeout`（デフォルト 35 秒、qdevice の 30 秒 sync_timeout より大きい値）、SBD を有効化し、`stonith-watchdog-timeout` を `pacemaker_stonith_watchdog_timeout`（デフォルト 80 秒、SBD タイムアウトより大きい値）に設定します。既存クラスタで値を変更した後は Pacemaker を再起動して SBD を起動し、watchdog デバイスを認識させてください。
 
 ### QDevice / qnetd タイブレーカー
 

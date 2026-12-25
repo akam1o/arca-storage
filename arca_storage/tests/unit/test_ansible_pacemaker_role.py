@@ -74,13 +74,18 @@ def test_pacemaker_fencing_profiles_and_watchdog_preflight(repo_root):
     assert "fence_watchdog" in tasks
     assert "pacemaker_fencing_mode: none" in group_vars
     assert "pacemaker_fencing_mode" in group_vars
-    assert "pacemaker_watchdog_timeout_seconds: 15" in group_vars
-    assert "pacemaker_stonith_watchdog_timeout: 30" in group_vars
+    assert "pacemaker_watchdog_timeout_seconds: 35" in group_vars
+    assert "pacemaker_stonith_watchdog_timeout: 80" in group_vars
+    assert "pacemaker_sbd_watchdog_timeout: 35" in group_vars
+    assert 'pacemaker_watchdog_module: ""' in group_vars
+    assert "pacemaker_sbd_packages" in group_vars
     assert 'pacemaker_qdevice_host: ""' in group_vars
     assert "in ['none', 'watchdog_qdevice']" in fencing
     assert "'watchdog'" not in fencing
     assert "Check watchdog device exists" in fencing
     assert "softdog" in fencing
+    assert "sbd" in fencing
+    assert "pacemaker_watchdog_module" in fencing
     assert "pacemaker_fencing_devices" not in fencing
 
 

@@ -125,7 +125,7 @@ Select `pacemaker_fencing_mode` in `group_vars/all.yml`:
 | `none` | Lab only (requires explicit lab opt-out). |
 | `watchdog_qdevice` | **Recommended two-node profile**: watchdog-only fencing plus a lightweight corosync-qnetd tie-breaker to prevent split brain on network partitions. |
 
-For `watchdog_qdevice`, each VM needs a watchdog device (for example QEMU `i6300esb` or virtio-watchdog). The role checks `/dev/watchdog` and rejects `softdog` unless `pacemaker_allow_softdog_watchdog_for_lab=true`. Defaults: `pacemaker_watchdog_timeout_seconds: 15`, `pacemaker_stonith_watchdog_timeout: 30`.
+For `watchdog_qdevice`, each VM needs a watchdog device (for example QEMU `i6300esb` or virtio-watchdog). The role checks `/dev/watchdog` and rejects `softdog` unless `pacemaker_allow_softdog_watchdog_for_lab=true`. On Proxmox/KVM VMs, set `pacemaker_watchdog_module: i6300esb` so the role loads the module and installs a boot-time loader (Ubuntu kernels blacklist `i6300esb` for automatic loading). The role also installs SBD, sets `SBD_WATCHDOG_TIMEOUT` to `pacemaker_sbd_watchdog_timeout` (default 35s, above qdevice's 30s sync timeout), enables SBD, and sets `stonith-watchdog-timeout` to `pacemaker_stonith_watchdog_timeout` (default 80s, above the SBD timeout). After changing these values on an existing cluster, restart Pacemaker so SBD starts and Pacemaker picks up the watchdog device.
 
 ### QDevice / qnetd tie-breaker
 
