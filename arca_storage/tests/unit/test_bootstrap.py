@@ -583,8 +583,6 @@ def test_qnetd_command_installs_and_sets_up_provider():
 
     def fake_run(cmd, **_kwargs):
         calls.append(cmd)
-        if cmd[:4] == ["pcs", "qdevice", "status", "net"]:
-            return completed(cmd, returncode=1)
         return completed(cmd)
 
     with (

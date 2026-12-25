@@ -1,6 +1,8 @@
 # Managed by Ansible
 global_defs {
   router_id {{ inventory_hostname }}
+  script_user root
+  enable_script_security
 }
 
 vrrp_instance ARCA_QNETD {
@@ -16,8 +18,8 @@ vrrp_instance ARCA_QNETD {
   virtual_ipaddress {
     {{ qnetd_vip }}/{{ qnetd_vip_prefix }} dev {{ qnetd_vip_interface }}
   }
-  notify_master "/bin/systemctl start {{ qnetd_service_name }}"
-  notify_backup "/bin/systemctl stop {{ qnetd_service_name }}"
-  notify_fault "/bin/systemctl stop {{ qnetd_service_name }}"
-  notify_stop "/bin/systemctl stop {{ qnetd_service_name }}"
+  notify_master "{{ qnetd_notify_script_path }} start"
+  notify_backup "{{ qnetd_notify_script_path }} stop"
+  notify_fault "{{ qnetd_notify_script_path }} stop"
+  notify_stop "{{ qnetd_notify_script_path }} stop"
 }

@@ -827,12 +827,7 @@ def qnetd(
                 "unsupported package manager; install corosync-qnetd and pcs manually"
             )
 
-        status = _run(
-            ["pcs", "qdevice", "status", "net"],
-            check=False,
-            timeout=timeout,
-        )
-        if status.returncode != 0:
+        if not Path("/etc/corosync/qnetd/nssdb/cert9.db").exists():
             _run(
                 [
                     "pcs",

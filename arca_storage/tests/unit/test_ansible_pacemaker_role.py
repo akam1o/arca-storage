@@ -125,7 +125,7 @@ def test_qnetd_role_and_playbook_cover_lightweight_tiebreaker(repo_root):
     assert "1 vCPU, 256 MB RAM, 1 GB disk" in defaults
     assert "pcs" in tasks
     assert "qdevice" in tasks
-    assert "status" in tasks
+    assert "timedatectl" in tasks
     assert "setup" in tasks
     assert "firewall-cmd" in tasks
     assert "# [qnetd]" in inventory
@@ -153,10 +153,15 @@ def test_qnetd_role_supports_active_passive_ha_with_keepalived_vip(repo_root):
     assert "qnetd_ha_primary" in defaults
     assert "qnetd_ha_secondary" in defaults
     assert "keepalived" in tasks
-    assert "ansible.posix.synchronize" in tasks
+    assert "ansible.builtin.fetch" in tasks
     assert "qnetd_ha_primary" in tasks
     assert "qnetd_ha_secondary" in tasks
     assert "add-protocol=vrrp" in tasks
+    assert "qnetd_notify_script_path" in tasks
+    assert "qnetd_keepalived_dropin_path" in tasks
+    assert "ExecStopPost" in tasks
+    assert "enable_script_security" in template
+    assert "script_user root" in template
     assert "notify_master" in template
     assert "notify_backup" in template
     assert "virtual_ipaddress" in template

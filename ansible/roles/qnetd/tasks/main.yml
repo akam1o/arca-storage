@@ -54,42 +54,37 @@
     state: present
   when: qnetd_ha_enabled | default(false) | bool
 
-- name: Check chrony service state
+- name: Check time synchronization state
   ansible.builtin.command:
     argv:
-      - systemctl
-      - is-active
-      - chrony
-  register: qnetd_chrony_state
+      - timedatectl
+      - show
+      - -p
+      - NTPSynchronized
+      - --value
+  register: qnetd_time_sync_state
   changed_when: false
   failed_when: false
 
-- name: Warn when chrony is not active
+- name: Warn when time synchronization is not active
   ansible.builtin.debug:
     msg: >-
-      WARNING: chrony is not active on the qnetd host. Configure time
-      synchronization so quorum arbitration is reliable.
-  when: qnetd_chrony_state.rc != 0
+      WARNING: time synchronization is not active on the qnetd host. Configure
+      NTP/chrony so quorum arbitration is reliable.
+  when: (qnetd_time_sync_state.stdout | default('') | trim) != 'yes'
 
 - name: Ensure qnetd state directory exists
   ansible.builtin.file:
     path: "{{ qnetd_state_dir }}"
     state: directory
     owner: root
-    group: root
+    group: coroqnetd
     mode: "0750"
-  when: qnetd_ha_enabled | default(false) | bool
 
-- name: Check qdevice provider status
-  ansible.builtin.command:
-    argv:
-      - pcs
-      - qdevice
-      - status
-      - net
-  register: qnetd_provider_status
-  changed_when: false
-  failed_when: false
+- name: Check whether the qdevice provider is initialized
+  ansible.builtin.stat:
+    path: "{{ qnetd_state_dir }}/nssdb/cert9.db"
+  register: qnetd_provider_initialized
   when:
     - qnetd_setup_pcs | default(true) | bool
     - >-
@@ -113,19 +108,117 @@
     - >-
       not (qnetd_ha_enabled | default(false) | bool) or
       inventory_hostname == qnetd_ha_primary
-    - qnetd_provider_status.rc != 0
+    - not ((qnetd_provider_initialized.stat | default({})).exists | default(false))
 
-- name: Sync qnetd state from primary to secondary
-  ansible.posix.synchronize:
-    src: "{{ qnetd_state_dir }}/"
-    dest: "{{ qnetd_state_dir }}/"
-    archive: true
-    delete: false
-  delegate_to: "{{ qnetd_ha_primary }}"
+- name: Archive qnetd state on primary
+  ansible.builtin.command:
+    argv:
+      - tar
+      - -C
+      - "{{ qnetd_state_dir | dirname }}"
+      - -czf
+      - "{{ qnetd_state_bundle_remote }}"
+      - "{{ qnetd_state_dir | basename }}"
+  changed_when: true
+  when:
+    - qnetd_ha_enabled | default(false) | bool
+    - inventory_hostname == qnetd_ha_primary
+    - qnetd_ha_primary != qnetd_ha_secondary
+
+- name: Fetch qnetd state bundle to controller
+  ansible.builtin.fetch:
+    src: "{{ qnetd_state_bundle_remote }}"
+    dest: "{{ qnetd_state_bundle_local }}"
+    flat: true
+  when:
+    - qnetd_ha_enabled | default(false) | bool
+    - inventory_hostname == qnetd_ha_primary
+    - qnetd_ha_primary != qnetd_ha_secondary
+
+- name: Copy qnetd state bundle to secondary
+  ansible.builtin.copy:
+    src: "{{ qnetd_state_bundle_local }}"
+    dest: "{{ qnetd_state_bundle_remote }}"
+    owner: root
+    group: root
+    mode: "0600"
   when:
     - qnetd_ha_enabled | default(false) | bool
     - inventory_hostname == qnetd_ha_secondary
     - qnetd_ha_primary != qnetd_ha_secondary
+
+- name: Extract qnetd state bundle on secondary
+  ansible.builtin.command:
+    argv:
+      - tar
+      - -C
+      - "{{ qnetd_state_dir | dirname }}"
+      - -xzpf
+      - "{{ qnetd_state_bundle_remote }}"
+  changed_when: true
+  when:
+    - qnetd_ha_enabled | default(false) | bool
+    - inventory_hostname == qnetd_ha_secondary
+    - qnetd_ha_primary != qnetd_ha_secondary
+
+- name: Remove qnetd state bundle from primary
+  ansible.builtin.file:
+    path: "{{ qnetd_state_bundle_remote }}"
+    state: absent
+  when:
+    - qnetd_ha_enabled | default(false) | bool
+    - inventory_hostname == qnetd_ha_primary
+    - qnetd_ha_primary != qnetd_ha_secondary
+
+- name: Remove qnetd state bundle from secondary
+  ansible.builtin.file:
+    path: "{{ qnetd_state_bundle_remote }}"
+    state: absent
+  when:
+    - qnetd_ha_enabled | default(false) | bool
+    - inventory_hostname == qnetd_ha_secondary
+    - qnetd_ha_primary != qnetd_ha_secondary
+
+- name: Remove qnetd state bundle from controller
+  ansible.builtin.file:
+    path: "{{ qnetd_state_bundle_local }}"
+    state: absent
+  run_once: true
+  delegate_to: localhost
+  become: false
+  when: qnetd_ha_enabled | default(false) | bool
+
+- name: Ensure qnetd state files are owned by the qnetd group
+  ansible.builtin.file:
+    path: "{{ qnetd_state_dir }}"
+    state: directory
+    owner: root
+    group: coroqnetd
+    recurse: true
+
+- name: Ensure qnetd nssdb directory permissions
+  ansible.builtin.file:
+    path: "{{ qnetd_state_dir }}/nssdb"
+    state: directory
+    owner: root
+    group: coroqnetd
+    mode: "0750"
+
+- name: Install qnetd keepalived notify script
+  ansible.builtin.copy:
+    dest: "{{ qnetd_notify_script_path }}"
+    owner: root
+    group: root
+    mode: "0755"
+    content: |
+      #!/bin/sh
+      set -eu
+      case "${1:-}" in
+        start) exec /usr/bin/systemctl start {{ qnetd_service_name }} ;;
+        stop) exec /usr/bin/systemctl stop {{ qnetd_service_name }} ;;
+        *) exit 2 ;;
+      esac
+  when: qnetd_ha_enabled | default(false) | bool
 
 - name: Enable and start qnetd service
   ansible.builtin.service:
@@ -148,6 +241,28 @@
     owner: root
     group: root
     mode: "0755"
+  when: qnetd_ha_enabled | default(false) | bool
+
+- name: Ensure keepalived systemd drop-in directory exists
+  ansible.builtin.file:
+    path: "{{ qnetd_keepalived_dropin_path | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: qnetd_ha_enabled | default(false) | bool
+
+- name: Install keepalived qnetd stop hook
+  ansible.builtin.copy:
+    dest: "{{ qnetd_keepalived_dropin_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Service]
+      ExecStartPre=-/usr/bin/systemctl stop {{ qnetd_service_name }}
+      ExecStopPost=-/usr/bin/systemctl stop {{ qnetd_service_name }}
+  notify: Restart keepalived for qnetd hook
   when: qnetd_ha_enabled | default(false) | bool
 
 - name: Render keepalived configuration
