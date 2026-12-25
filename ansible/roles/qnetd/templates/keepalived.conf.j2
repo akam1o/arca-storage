@@ -1,0 +1,23 @@
+# Managed by Ansible
+global_defs {
+  router_id {{ inventory_hostname }}
+}
+
+vrrp_instance ARCA_QNETD {
+  state {{ 'MASTER' if inventory_hostname == qnetd_ha_primary else 'BACKUP' }}
+  interface {{ qnetd_vip_interface }}
+  virtual_router_id {{ qnetd_vrrp_router_id }}
+  priority {{ qnetd_ha_primary_priority if inventory_hostname == qnetd_ha_primary else qnetd_ha_secondary_priority }}
+  advert_int {{ qnetd_vrrp_advert_int }}
+  authentication {
+    auth_type PASS
+    auth_pass {{ qnetd_vrrp_password }}
+  }
+  virtual_ipaddress {
+    {{ qnetd_vip }}/{{ qnetd_vip_prefix }} dev {{ qnetd_vip_interface }}
+  }
+  notify_master "/bin/systemctl start {{ qnetd_service_name }}"
+  notify_backup "/bin/systemctl stop {{ qnetd_service_name }}"
+  notify_fault "/bin/systemctl stop {{ qnetd_service_name }}"
+  notify_stop "/bin/systemctl stop {{ qnetd_service_name }}"
+}

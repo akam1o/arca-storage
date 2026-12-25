@@ -1,0 +1,34 @@
+---
+# Lightweight corosync-qnetd host for corosync-qdevice tie-breaking.
+# Minimum recommended: 1 vCPU, 256 MB RAM, 1 GB disk, TCP 5403 reachable.
+# Place qnetd in a failure domain separate from both cluster nodes.
+qnetd_packages:
+  - corosync-qnetd
+  - pcs
+qnetd_service_name: corosync-qnetd
+qnetd_port: 5403
+qnetd_setup_pcs: true
+qnetd_manage_firewall: true
+
+# Optional active/passive HA pair for qnetd (keepalived VRRP + floating VIP).
+# Inventory must contain exactly two hosts in the [qnetd] group. Both hosts
+# replicate /etc/corosync/qnetd state and only the VIP holder runs qnetd.
+# Point pacemaker_qdevice_host at qnetd_vip from every storage cluster.
+qnetd_ha_enabled: false
+qnetd_vip: ""
+qnetd_vip_prefix: 24
+qnetd_vip_interface: "{{ ansible_default_ipv4.interface | default('eth0') }}"
+qnetd_vrrp_router_id: 51
+qnetd_vrrp_advert_int: 1
+qnetd_vrrp_password: "changeme"
+qnetd_ha_primary: "{{ groups['qnetd'] | default([]) | first | default('') }}"
+qnetd_ha_secondary: >-
+  {{
+    groups['qnetd'] | default([])
+    | reject('equalto', groups['qnetd'] | default([]) | first | default(''))
+    | first | default('')
+  }}
+qnetd_ha_primary_priority: 150
+qnetd_ha_secondary_priority: 100
+qnetd_state_dir: /etc/corosync/qnetd
+qnetd_keepalived_conf_path: /etc/keepalived/keepalived.conf

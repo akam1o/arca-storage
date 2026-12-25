@@ -112,27 +112,74 @@ ansible-playbook -i inventory.ini site.yml --tags arca_cli,arca_runtime \
 ```
 
 ## STONITH設定
-デフォルトでは `pacemaker_enable_stonith: false` に設定されていますが、`site.yml` は STONITH が有効か、隔離された検証環境向けに `pacemaker_allow_stonith_disabled_for_lab: true` が明示されていない限り fail-fast します。本番環境では以下の手順でSTONITHを有効化してください：
+デフォルトでは `pacemaker_enable_stonith: false` と `pacemaker_fencing_mode: none` に設定されており、`site.yml` は STONITH が有効か、隔離された検証環境向けに `pacemaker_allow_stonith_disabled_for_lab: true` が明示されていない限り fail-fast します。
 
-1. `group_vars/all.yml` で `pacemaker_enable_stonith: true` に変更
-2. 環境に応じたSTONITHデバイスを手動で作成
-   ```bash
-   # 例: IPMI使用の場合
-   pcs stonith create fence_node1 fence_ipmilan \
-     pcmk_host_list="node1" ipaddr="10.0.0.11" login="admin" passwd="password" \
-     lanplus=1 cipher=1 op monitor interval=60s
+### フェンシングプロファイル
 
-   pcs stonith create fence_node2 fence_ipmilan \
-     pcmk_host_list="node2" ipaddr="10.0.0.12" login="admin" passwd="password" \
-     lanplus=1 cipher=1 op monitor interval=60s
-   ```
-3. STONITHデバイスが正常に動作することを確認
-   ```bash
-   pcs stonith show
-   pcs stonith status
-   ```
+`group_vars/all.yml` の `pacemaker_fencing_mode` で方式を選択します：
 
-詳細な設定手順は環境のフェンシングデバイスに応じて `docs/` 内のドキュメントを参照してください。
+| プロファイル | 用途 |
+|---|---|
+| `none` | ラボ専用（明示的な opt-out が必要） |
+| `watchdog_qdevice` | **2ノード本番の推奨構成**。watchdog-only fencing に軽量な corosync-qnetd のタイブレーカーを追加し、ネットワーク分断時のスプリットブレインを防ぐ |
+
+`watchdog_qdevice` では各 VM に watchdog デバイス（QEMU の `i6300esb` や virtio-watchdog など）が必要です。ロールは `/dev/watchdog` を検証し、`pacemaker_allow_softdog_watchdog_for_lab=true` でない限り `softdog` を拒否します。デフォルト値は `pacemaker_watchdog_timeout_seconds: 15`、`pacemaker_stonith_watchdog_timeout: 30` です。
+
+### QDevice / qnetd タイブレーカー
+
+`watchdog_qdevice` は corosync の quorum device を追加します。qnetd は票を返すだけの軽量デーモンで、**1 vCPU / 256 MB RAM / 1 GB ディスク**、クラスタノードから TCP 5403 に到達可能、時刻同期有効、両ストレージノードとは別の障害ドメインに置きます。
+
+3台目のホスト（ストレージノード以外）で qnetd を設定します：
+
+```bash
+ansible-playbook -i inventory.ini qnetd.yml
+```
+
+`inventory.ini` の `qnetd` グループはデフォルトでコメントアウトされています。次回のプレイブック実行で Pacemaker ロールが `corosync-qdevice` をインストールし、Corosync の quorum 設定をレンダリングし、ブートストラップノードから `pcs quorum device add` を実行します。
+
+1 台の qnetd ホストは**複数の 2 ノードストレージクラスタで共有できます**。`qnetd` ロールは冪等で、プロバイダのセットアップは初回のみ実行されます。各クラスタは同じ qnetd ホストを `pcs quorum device add` で追加します（Pacemaker ロールが自動で行います）。共有時の条件：
+
+- クラスタ名（`pacemaker_cluster_name`）はクラスタ間で一意にする（qnetd は名前でクラスタを識別する）
+- すべてのクラスタノードから qnetd ホストの TCP 5403 に到達できること
+- qnetd は共有の障害ドメインになる。qnetd 障害時は全クラスタが追加票を失い同様に劣化する（2 ノード健全なら quorum 維持、qnetd 停止中の分断は両側 self-fence）。全ストレージノードと別の障害ドメインに置き、監視する
+
+qnetd が停止しても2ノードが健全なら quorum は維持されます（3票中2票）。qnetd 停止中にネットワーク分断が起きた場合は両ノードが quorum を失って自己フェンスし、スプリットブレインを防ぎます（可用性は低下）。
+
+### オプション: qnetd のアクティブ／パッシブ HA 構成
+
+複数クラスタで 1 台の qnetd を共有する場合、qnetd 自体を 2 台 + keepalived VRRP + フローティング VIP でアクティブ／パッシブ冗長化できます。`qnetd_ha_enabled: true` とし、`[qnetd]` グループにちょうど 2 台を定義します：
+
+```yaml
+qnetd_ha_enabled: true
+qnetd_vip: 192.0.2.20
+qnetd_vip_prefix: 24
+qnetd_vip_interface: eth0
+qnetd_vrrp_router_id: 51
+qnetd_vrrp_password: "{{ vault_qnetd_vrrp_password }}"  # VRRP 認証は 8 文字以内
+```
+
+ロールはプライマリで qdevice プロバイダをセットアップし、`/etc/corosync/qnetd` をセカンダリへ同期し、keepalived の notify スクリプトで VIP 保持側だけが `corosync-qnetd` を動かすようにします。各ストレージクラスタの `pacemaker_qdevice_host` は個別ホストではなく `qnetd_vip` を指定します。
+
+状態同期の注意：
+
+- 新しいクラスタを qnetd に追加した後は、`ansible-playbook -i inventory.ini qnetd.yml` を再実行して証明書・状態をパッシブ側へコピーする
+- アクティブ／パッシブのみ対応。2 つの qnetd を LB 配下で同時に動かさない
+
+### CLI
+
+`arca bootstrap pacemaker-cluster` でも同じプロファイルを指定できます：
+
+```bash
+arca bootstrap pacemaker-cluster --cluster-name ha_cluster --nodes "node1 node2" \
+  --fencing-mode watchdog_qdevice --qdevice-host qnetd.example.local
+arca bootstrap qnetd   # qnetd ホスト上で実行
+```
+
+### ブートリカバリとの関係
+
+フェンシングプロファイルと `arca-boot-recovery` は同時にアームしないでください。手動管理 DRBD 構成で両方が有効な場合 `site.yml` は fail-fast し、`pacemaker_fencing_mode != none` のとき boot-recovery ロールがサービスを無効化します。
+
+詳細な設計と検証シナリオは `docs/watchdog-fencing-qdevice.ja.md` を参照してください。
 
 ## テスト
 

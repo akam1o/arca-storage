@@ -85,9 +85,38 @@ pacemaker_packages:
 pacemaker_custom_ra: []
 pacemaker_ra_vendor: local
 pacemaker_cluster_bootstrap_node: "{{ pacemaker_nodes[0].name }}"
-# NOTE: STONITH is disabled by default. To enable, set to true and configure
-# appropriate STONITH devices for your environment (e.g., fence_ipmilan, fence_aws, etc.)
+# NOTE: STONITH is disabled by default. To enable for VM deployments, select
+# pacemaker_fencing_mode: watchdog_qdevice (recommended for 2-node production).
+# The legacy pacemaker_enable_stonith flag remains for manually created devices.
 pacemaker_enable_stonith: false
+# Fencing profile:
+#   none             - no fencing (lab only with explicit opt-out)
+#   watchdog_qdevice - watchdog-only fencing plus corosync-qdevice tie-breaker
+#                      (recommended for 2-node production)
+pacemaker_fencing_mode: none
+pacemaker_watchdog_device: /dev/watchdog
+pacemaker_watchdog_timeout_seconds: 15
+pacemaker_stonith_watchdog_timeout: 30
+pacemaker_allow_softdog_watchdog_for_lab: false
+pacemaker_fence_watchdog_resource: false
+# Quorum device (corosync-qdevice / qnetd) for watchdog_qdevice.
+pacemaker_qdevice_enabled: "{{ pacemaker_fencing_mode | default('none') == 'watchdog_qdevice' }}"
+pacemaker_qdevice_host: ""
+pacemaker_qdevice_algorithm: ffsplit
+pacemaker_qdevice_packages:
+  - corosync-qdevice
+pacemaker_qnetd_port: 5403
+pacemaker_qnetd_install: false
+pacemaker_qnetd_packages:
+  - corosync-qnetd
+  - pcs
+# Effective STONITH state used by the playbook. Any active fencing profile
+# enables STONITH even when the legacy pacemaker_enable_stonith flag is false.
+pacemaker_stonith_effective_enabled: >-
+  {{
+    (pacemaker_fencing_mode | default('none') in ['watchdog_qdevice'])
+    or (pacemaker_enable_stonith | default(false) | bool)
+  }}
 # Set false only for manually managed DRBD pairs that do not use Pacemaker HA.
 pacemaker_bootstrap_enabled: true
 # Keep false for production. Set true only for isolated lab environments where

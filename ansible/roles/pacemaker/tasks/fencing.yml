@@ -1,0 +1,75 @@
+---
+- name: Validate Pacemaker fencing configuration
+  ansible.builtin.assert:
+    that:
+      - (pacemaker_fencing_mode | default('none')) in ['none', 'watchdog_qdevice']
+      - >-
+        (pacemaker_fencing_mode | default('none')) != 'watchdog_qdevice' or
+        ((pacemaker_qdevice_host | default('') | string | trim) is match(
+        '^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$'))
+      - >-
+        (pacemaker_fencing_mode | default('none')) not in ['watchdog_qdevice'] or
+        ((pacemaker_watchdog_device | default('/dev/watchdog') | string) is match('^/dev/[A-Za-z0-9._/+:-]+$'))
+      - (pacemaker_watchdog_timeout_seconds | default(15) | string) is match('^[1-9][0-9]{0,4}$')
+      - (pacemaker_stonith_watchdog_timeout | default(30) | string) is match('^[1-9][0-9]{0,4}$')
+      - >-
+        (pacemaker_stonith_watchdog_timeout | default(30) | int) >=
+        ((pacemaker_watchdog_timeout_seconds | default(15) | int) * 2)
+      - (pacemaker_qdevice_algorithm | default('ffsplit')) in ['ffsplit', 'lms']
+      - (pacemaker_qnetd_port | default(5403) | string) is match('^[0-9]{1,5}$')
+      - (pacemaker_qnetd_port | default(5403) | int) >= 1
+      - (pacemaker_qnetd_port | default(5403) | int) <= 65535
+    fail_msg: >-
+      Invalid Pacemaker fencing configuration. Choose pacemaker_fencing_mode from
+      none/watchdog_qdevice. watchdog_qdevice requires a valid watchdog device,
+      stonith-watchdog-timeout at least twice the watchdog timeout, and
+      pacemaker_qdevice_host.
+  when: pacemaker_bootstrap_enabled | default(true) | bool
+
+- name: Check watchdog device exists
+  ansible.builtin.stat:
+    path: "{{ pacemaker_watchdog_device | default('/dev/watchdog') }}"
+  register: pacemaker_watchdog_stat
+  when: (pacemaker_fencing_mode | default('none')) in ['watchdog_qdevice']
+
+- name: Read watchdog device names
+  ansible.builtin.command:
+    argv:
+      - sh
+      - -c
+      - "cat /sys/class/watchdog/watchdog*/name 2>/dev/null || true"
+  register: pacemaker_watchdog_names
+  changed_when: false
+  when: (pacemaker_fencing_mode | default('none')) in ['watchdog_qdevice']
+
+- name: Validate watchdog device availability
+  ansible.builtin.assert:
+    that:
+      - pacemaker_watchdog_stat.stat.exists
+      - >-
+        (pacemaker_watchdog_stat.stat.isblk | default(false)) or
+        (pacemaker_watchdog_stat.stat.ischr | default(false))
+    fail_msg: >-
+      Watchdog device {{ pacemaker_watchdog_device | default('/dev/watchdog') }} is
+      missing. Add a VM watchdog device (for example QEMU i6300esb or
+      virtio-watchdog) before enabling watchdog fencing.
+  when: (pacemaker_fencing_mode | default('none')) in ['watchdog_qdevice']
+
+- name: Reject software softdog watchdog outside lab
+  ansible.builtin.assert:
+    that:
+      - pacemaker_allow_softdog_watchdog_for_lab | default(false) | bool
+    fail_msg: >-
+      The watchdog appears to be softdog, which is not a reliable hardware or VM
+      watchdog. Use i6300esb or virtio-watchdog, or explicitly set
+      pacemaker_allow_softdog_watchdog_for_lab=true for lab use only.
+  when:
+    - (pacemaker_fencing_mode | default('none')) in ['watchdog_qdevice']
+    - "'softdog' in (pacemaker_watchdog_names.stdout | default(''))"
+    - not (pacemaker_allow_softdog_watchdog_for_lab | default(false) | bool)
+
+- name: Install quorum device packages
+  ansible.builtin.package:
+    name: "{{ pacemaker_qdevice_packages }}"
+    state: present
+  when: (pacemaker_fencing_mode | default('none')) == 'watchdog_qdevice'

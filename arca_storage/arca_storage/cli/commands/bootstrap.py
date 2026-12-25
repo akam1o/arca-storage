@@ -100,6 +100,29 @@ def _parse_cluster_nodes(nodes: str) -> list[str]:
     return node_list
 
 
+_FENCING_MODES = ("none", "watchdog_qdevice")
+_WATCHDOG_FENCING_MODES = ("watchdog_qdevice",)
+
+
+def _resolve_option(value, default):
+    if isinstance(value, (str, int, bool)):
+        return value
+    return getattr(value, "default", default)
+
+
+def _validate_fencing_mode(mode: str) -> str:
+    value = str(mode).strip().lower()
+    if value not in _FENCING_MODES:
+        raise ValueError(f"fencing_mode must be one of {', '.join(_FENCING_MODES)}")
+    return value
+
+
+def _validate_stonith_watchdog_timeout(timeout: int) -> int:
+    if timeout < 1 or timeout > 86400:
+        raise ValueError("stonith_watchdog_timeout must be between 1 and 86400")
+    return timeout
+
+
 def _pcs_host_auth(
     nodes: list[str],
     hacluster_password: str,
@@ -648,6 +671,19 @@ def pacemaker_cluster(
         ..., prompt=True, hide_input=True, confirmation_prompt=True
     ),
     stonith_enabled: bool = typer.Option(False, help="Set stonith-enabled property"),
+    fencing_mode: str = typer.Option(
+        "none",
+        help="Fencing profile: none|watchdog_qdevice (recommended: watchdog_qdevice)",
+    ),
+    watchdog_device: str = typer.Option(
+        "/dev/watchdog", help="Watchdog device for watchdog fencing modes"
+    ),
+    stonith_watchdog_timeout: int = typer.Option(
+        30, help="Pacemaker stonith-watchdog-timeout in seconds"
+    ),
+    qdevice_host: str = typer.Option(
+        "", help="qnetd hostname or IP for watchdog_qdevice"
+    ),
 ):
     """
     Bootstrap Pacemaker/Corosync cluster using pcs.
@@ -657,6 +693,21 @@ def pacemaker_cluster(
     try:
         cluster_name = _validate_cluster_name(cluster_name)
         node_list = _parse_cluster_nodes(nodes)
+        stonith_enabled = bool(_resolve_option(stonith_enabled, False))
+        fencing_mode = _resolve_option(fencing_mode, "none")
+        watchdog_device = _resolve_option(watchdog_device, "/dev/watchdog")
+        stonith_watchdog_timeout = _resolve_option(stonith_watchdog_timeout, 30)
+        qdevice_host = _resolve_option(qdevice_host, "")
+        fencing_mode = _validate_fencing_mode(fencing_mode)
+        stonith_watchdog_timeout = _validate_stonith_watchdog_timeout(
+            stonith_watchdog_timeout
+        )
+        if fencing_mode in _WATCHDOG_FENCING_MODES:
+            watchdog_device = _validate_device_path(
+                watchdog_device, field="watchdog_device"
+            )
+        if fencing_mode == "watchdog_qdevice":
+            qdevice_host = _validate_host_name(qdevice_host, field="qdevice_host")
         cfg = load_settings(require_file=False)
         default_timeout = cfg.timeouts.subprocess_default
         pacemaker_timeout = cfg.timeouts.pacemaker_operation
@@ -691,13 +742,117 @@ def pacemaker_cluster(
         _run(["pcs", "cluster", "start", "--all"], timeout=pacemaker_timeout)
         _run(["pcs", "cluster", "enable", "--all"], timeout=pacemaker_timeout)
 
-        stonith_value = "true" if stonith_enabled else "false"
+        if (
+            fencing_mode in _WATCHDOG_FENCING_MODES
+            and not Path(watchdog_device).exists()
+        ):
+            raise RuntimeError(
+                f"watchdog device not found: {watchdog_device}; add a VM watchdog "
+                "(for example i6300esb or virtio-watchdog) before enabling watchdog fencing"
+            )
+
+        effective_stonith = stonith_enabled or fencing_mode != "none"
+        stonith_value = "true" if effective_stonith else "false"
         _run(
             ["pcs", "property", "set", f"stonith-enabled={stonith_value}"],
             timeout=pacemaker_timeout,
         )
+        if fencing_mode in _WATCHDOG_FENCING_MODES:
+            _run(
+                [
+                    "pcs",
+                    "property",
+                    "set",
+                    f"stonith-watchdog-timeout={stonith_watchdog_timeout}",
+                ],
+                timeout=pacemaker_timeout,
+            )
+        if fencing_mode == "watchdog_qdevice":
+            _run(
+                [
+                    "pcs",
+                    "quorum",
+                    "device",
+                    "add",
+                    "model",
+                    "net",
+                    f"host={qdevice_host}",
+                    "algorithm=ffsplit",
+                ],
+                timeout=pacemaker_timeout,
+            )
 
         typer.echo("Pacemaker cluster bootstrap completed")
+    except Exception as e:
+        typer.echo(f"Error: {e}", err=True)
+        raise typer.Exit(1) from e
+
+
+@app.command("qnetd")
+def qnetd(
+    port: int = typer.Option(5403, help="TCP port qnetd listens on (default: 5403)"),
+):
+    """
+    Install and configure corosync-qnetd on this lightweight tie-breaker host.
+
+    Run this on the third host (1 vCPU / 256 MB RAM / 1 GB disk recommended),
+    not on either of the two storage cluster nodes. Then add the quorum device
+    from the cluster with: pcs quorum device add model net host=<this-host>
+    """
+    try:
+        if port < 1 or port > 65535:
+            raise ValueError("port must be between 1 and 65535")
+        cfg = load_settings(require_file=False)
+        timeout = cfg.timeouts.subprocess_default
+
+        if shutil.which("dnf") or shutil.which("yum"):
+            manager = "dnf" if shutil.which("dnf") else "yum"
+            _run(
+                [manager, "install", "-y", "corosync-qnetd", "pcs"],
+                timeout=timeout,
+            )
+        elif shutil.which("apt-get"):
+            _run(
+                [
+                    "apt-get",
+                    "install",
+                    "-y",
+                    "corosync-qnetd",
+                    "pcs",
+                ],
+                timeout=timeout,
+            )
+        else:
+            raise RuntimeError(
+                "unsupported package manager; install corosync-qnetd and pcs manually"
+            )
+
+        status = _run(
+            ["pcs", "qdevice", "status", "net"],
+            check=False,
+            timeout=timeout,
+        )
+        if status.returncode != 0:
+            _run(
+                [
+                    "pcs",
+                    "qdevice",
+                    "setup",
+                    "model",
+                    "net",
+                    "--enable",
+                    "--start",
+                ],
+                timeout=timeout,
+            )
+        _run(
+            ["systemctl", "enable", "--now", "corosync-qnetd"],
+            timeout=timeout,
+        )
+        typer.echo(
+            f"qnetd configured on TCP port {port}. From a cluster node run: "
+            "pcs quorum device add model net host=<this-host> algorithm=ffsplit"
+        )
     except Exception as e:
         typer.echo(f"Error: {e}", err=True)
         raise typer.Exit(1) from e
