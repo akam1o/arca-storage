@@ -1,0 +1,46 @@
+---
+- name: Read current quorum configuration
+  ansible.builtin.command:
+    argv:
+      - pcs
+      - quorum
+      - config
+  register: pacemaker_quorum_config
+  changed_when: false
+  failed_when: false
+  run_once: true
+  delegate_to: "{{ pacemaker_cluster_bootstrap_node | default(pacemaker_nodes[0].name) }}"
+
+- name: Add corosync quorum device
+  ansible.builtin.command:
+    argv:
+      - pcs
+      - quorum
+      - device
+      - add
+      - model
+      - net
+      - "host={{ pacemaker_qdevice_host | default('') | string | trim }}"
+      - "algorithm={{ pacemaker_qdevice_algorithm | default('ffsplit') }}"
+  register: pacemaker_qdevice_add
+  changed_when: pacemaker_qdevice_add.rc == 0
+  when:
+    - (pacemaker_fencing_mode | default('none')) == 'watchdog_qdevice'
+    - (pacemaker_qdevice_host | default('') | string | trim) not in (pacemaker_quorum_config.stdout | default(''))
+  run_once: true
+  delegate_to: "{{ pacemaker_cluster_bootstrap_node | default(pacemaker_nodes[0].name) }}"
+
+- name: Remove corosync quorum device when not selected
+  ansible.builtin.command:
+    argv:
+      - pcs
+      - quorum
+      - device
+      - remove
+  register: pacemaker_qdevice_remove
+  changed_when: pacemaker_qdevice_remove.rc == 0
+  when:
+    - (pacemaker_fencing_mode | default('none')) != 'watchdog_qdevice'
+    - "'Device:' in (pacemaker_quorum_config.stdout | default(''))"
+  run_once: true
+  delegate_to: "{{ pacemaker_cluster_bootstrap_node | default(pacemaker_nodes[0].name) }}"

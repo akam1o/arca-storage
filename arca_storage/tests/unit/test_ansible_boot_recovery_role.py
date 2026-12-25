@@ -84,3 +84,12 @@ def test_boot_recovery_script_packages_and_unit_match(repo_root):
     )
     assert "ConditionPathExists=/etc/arca-storage/boot-recovery.json" in unit
     assert "ConditionPathExists=!/etc/arca-storage/boot-recovery.hold" in unit
+
+
+def test_boot_recovery_is_disabled_when_fencing_is_enabled(repo_root):
+    tasks = (repo_root / "ansible/roles/boot-recovery/tasks/main.yml").read_text(
+        encoding="utf-8"
+    )
+
+    assert "and (pacemaker_fencing_mode | default('none')) == 'none'" in tasks
+    assert "Disable boot recovery service when fencing is enabled" in tasks

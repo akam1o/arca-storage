@@ -487,3 +487,125 @@ def test_lvm_thinpool_rejects_unsafe_command_tokens(kwargs, message):
         bootstrap.lvm_thinpool(**params)
 
     run.assert_not_called()
+
+
+def test_validate_fencing_mode_accepts_profiles_and_rejects_unknown():
+    for mode in ("none", "watchdog_qdevice"):
+        assert bootstrap._validate_fencing_mode(mode) == mode
+
+    with pytest.raises(ValueError, match="fencing_mode"):
+        bootstrap._validate_fencing_mode("watchdog")
+    with pytest.raises(ValueError, match="fencing_mode"):
+        bootstrap._validate_fencing_mode("ipmi")
+    with pytest.raises(ValueError, match="fencing_mode"):
+        bootstrap._validate_fencing_mode("poweroff")
+
+
+def test_pacemaker_cluster_watchdog_qdevice_requires_watchdog_device(capsys):
+    cfg = SimpleNamespace(
+        timeouts=SimpleNamespace(subprocess_default=30, pacemaker_operation=60)
+    )
+
+    with (
+        patch.object(bootstrap, "load_settings", return_value=cfg),
+        patch.object(bootstrap, "_run", return_value=completed([])),
+        patch.object(
+            bootstrap,
+            "_pcs_host_auth",
+            return_value=completed(["pcs", "host", "auth"]),
+        ),
+        patch.object(bootstrap.Path, "exists", return_value=False),
+        pytest.raises(typer.Exit),
+    ):
+        bootstrap.pacemaker_cluster(
+            "arca",
+            "node-a node-b",
+            "secret-password",
+            fencing_mode="watchdog_qdevice",
+            qdevice_host="qnetd.example.local",
+        )
+
+    assert "watchdog device not found" in capsys.readouterr().err
+
+
+def test_pacemaker_cluster_watchdog_qdevice_configures_timeout_and_quorum():
+    cfg = SimpleNamespace(
+        timeouts=SimpleNamespace(subprocess_default=30, pacemaker_operation=60)
+    )
+    calls = []
+
+    def fake_run(cmd, **_kwargs):
+        calls.append(cmd)
+        return completed(cmd)
+
+    with (
+        patch.object(bootstrap, "load_settings", return_value=cfg),
+        patch.object(bootstrap, "_run", side_effect=fake_run),
+        patch.object(
+            bootstrap,
+            "_pcs_host_auth",
+            return_value=completed(["pcs", "host", "auth"]),
+        ),
+        patch.object(bootstrap.Path, "exists", return_value=True),
+    ):
+        bootstrap.pacemaker_cluster(
+            "arca",
+            "node-a node-b",
+            "secret-password",
+            fencing_mode="watchdog_qdevice",
+            watchdog_device="/dev/watchdog",
+            stonith_watchdog_timeout=40,
+            qdevice_host="qnetd.example.local",
+        )
+
+    assert ["pcs", "property", "set", "stonith-enabled=true"] in calls
+    assert [
+        "pcs",
+        "property",
+        "set",
+        "stonith-watchdog-timeout=40",
+    ] in calls
+    assert [
+        "pcs",
+        "quorum",
+        "device",
+        "add",
+        "model",
+        "net",
+        "host=qnetd.example.local",
+        "algorithm=ffsplit",
+    ] in calls
+
+
+def test_qnetd_command_installs_and_sets_up_provider():
+    cfg = SimpleNamespace(timeouts=SimpleNamespace(subprocess_default=30))
+    calls = []
+
+    def fake_run(cmd, **_kwargs):
+        calls.append(cmd)
+        if cmd[:4] == ["pcs", "qdevice", "status", "net"]:
+            return completed(cmd, returncode=1)
+        return completed(cmd)
+
+    with (
+        patch.object(bootstrap, "load_settings", return_value=cfg),
+        patch.object(bootstrap, "_run", side_effect=fake_run),
+        patch.object(
+            bootstrap.shutil,
+            "which",
+            side_effect=lambda name: "/usr/bin/dnf" if name == "dnf" else None,
+        ),
+    ):
+        bootstrap.qnetd(port=5403)
+
+    assert ["dnf", "install", "-y", "corosync-qnetd", "pcs"] in calls
+    assert [
+        "pcs",
+        "qdevice",
+        "setup",
+        "model",
+        "net",
+        "--enable",
+        "--start",
+    ] in calls
+    assert ["systemctl", "enable", "--now", "corosync-qnetd"] in calls

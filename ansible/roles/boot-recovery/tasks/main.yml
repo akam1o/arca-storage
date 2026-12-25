@@ -9,6 +9,7 @@
     arca_boot_recovery_should_initialize: >-
       {{
         (arca_boot_recovery_enabled | bool)
+        and (pacemaker_fencing_mode | default('none')) == 'none'
         and not (pacemaker_bootstrap_enabled | default(true) | bool)
         and (ansible_play_hosts_all | length == 2)
         and not (drbd_preexisting_metadata | default(true) | bool)
@@ -20,6 +21,12 @@
     name: "{{ arca_boot_recovery_service_name }}"
     enabled: false
   when: not (arca_boot_recovery_enabled | bool)
+
+- name: Disable boot recovery service when fencing is enabled
+  ansible.builtin.systemd:
+    name: "{{ arca_boot_recovery_service_name }}"
+    enabled: false
+  when: (pacemaker_fencing_mode | default('none')) != 'none'
 
 - name: Validate boot recovery inputs
   ansible.builtin.assert:

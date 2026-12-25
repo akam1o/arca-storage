@@ -28,14 +28,50 @@
     - name: Fail fast if STONITH is disabled without explicit lab opt-out
       ansible.builtin.assert:
         that:
-          - pacemaker_enable_stonith | default(false) | bool
+          - >-
+            pacemaker_stonith_effective_enabled
+            | default(pacemaker_enable_stonith | default(false) | bool)
+            | bool
         fail_msg: >-
-          STONITH is disabled. Set pacemaker_enable_stonith=true for production,
-          or set pacemaker_allow_stonith_disabled_for_lab=true only for isolated lab environments.
+          STONITH is disabled. Set pacemaker_enable_stonith=true or select a
+          pacemaker_fencing_mode profile for production, or set
+          pacemaker_allow_stonith_disabled_for_lab=true only for isolated lab environments.
       when:
         - pacemaker_bootstrap_enabled | default(true) | bool
         - not (test_mode | default(false) | bool)
         - not (pacemaker_allow_stonith_disabled_for_lab | default(false) | bool)
+
+    - name: Fail fast on invalid fencing configuration
+      ansible.builtin.assert:
+        that:
+          - (pacemaker_fencing_mode | default('none')) in ['none', 'watchdog_qdevice']
+          - >-
+            (pacemaker_fencing_mode | default('none')) != 'watchdog_qdevice' or
+            ((pacemaker_qdevice_host | default('') | string | trim | length) > 0)
+          - >-
+            (pacemaker_fencing_mode | default('none')) == 'none' or
+            (pacemaker_stonith_effective_enabled | default(false) | bool)
+        fail_msg: >-
+          Invalid fencing configuration. Use pacemaker_fencing_mode from
+          none/watchdog_qdevice. watchdog_qdevice requires pacemaker_qdevice_host.
+      when:
+        - pacemaker_bootstrap_enabled | default(true) | bool
+        - not (test_mode | default(false) | bool)
+
+    - name: Fail fast when fencing and boot recovery are both enabled
+      ansible.builtin.assert:
+        that:
+          - >-
+            not (
+              (pacemaker_fencing_mode | default('none')) != 'none'
+              and (arca_boot_recovery_enabled | default(true) | bool)
+              and not (pacemaker_bootstrap_enabled | default(true) | bool)
+            )
+        fail_msg: >-
+          Boot recovery and fencing profiles cannot be armed together. Set
+          arca_boot_recovery_enabled=false when using a fencing profile, or keep
+          pacemaker_fencing_mode=none for manual boot recovery.
+      when: not (test_mode | default(false) | bool)
   roles:
     - role: common
       tags: [common]

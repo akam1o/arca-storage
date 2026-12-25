@@ -34,6 +34,9 @@
     name: "{{ pacemaker_packages }}"
     state: present
 
+- name: Include fencing validation and preflight tasks
+  ansible.builtin.include_tasks: fencing.yml
+
 - name: Ensure hacluster user password is set
   ansible.builtin.user:
     name: hacluster
@@ -85,6 +88,18 @@
       ansible.builtin.fail:
         msg: "Pacemaker cluster bootstrap failed. Check pcs authentication, corosync configuration, and node connectivity."
 
+- name: Check whether a quorum device is already configured
+  ansible.builtin.command:
+    argv:
+      - grep
+      - -Eq
+      - '^[[:space:]]*device[[:space:]]*\{'
+      - /etc/corosync/corosync.conf
+  register: pacemaker_corosync_device_configured
+  changed_when: false
+  failed_when: false
+  when: (pacemaker_fencing_mode | default('none')) == 'watchdog_qdevice'
+
 - name: Ensure Corosync configuration
   ansible.builtin.template:
     src: corosync.conf.j2
@@ -92,6 +107,11 @@
     owner: root
     group: root
     mode: "0644"
+  when: >-
+    not (
+      (pacemaker_fencing_mode | default('none')) == 'watchdog_qdevice'
+      and (pacemaker_corosync_device_configured.rc | default(1)) == 0
+    )
   notify: Restart Corosync
 
 - name: Ensure custom RA vendor directory
@@ -176,16 +196,87 @@
           - pcs
           - property
           - set
-          - "stonith-enabled={{ pacemaker_enable_stonith | default(false) | bool | ternary('true', 'false') }}"
+          - "stonith-enabled={{ pacemaker_enable_stonith | default(false) | bool | ternary('true', ((pacemaker_fencing_mode | default('none')) in ['watchdog_qdevice']) | ternary('true', 'false')) }}"
       when: >-
-        (pacemaker_enable_stonith | default(false) | bool and 'stonith-enabled: true' not in pacemaker_pcs_stonith_property.stdout) or
-        (not (pacemaker_enable_stonith | default(false) | bool) and 'stonith-enabled: false' not in pacemaker_pcs_stonith_property.stdout)
+        (
+          pacemaker_stonith_effective_enabled
+          | default(pacemaker_enable_stonith | default(false) | bool)
+          | bool
+          and 'stonith-enabled: true' not in pacemaker_pcs_stonith_property.stdout
+        ) or (
+          not (
+            pacemaker_stonith_effective_enabled
+            | default(pacemaker_enable_stonith | default(false) | bool)
+            | bool
+          )
+          and 'stonith-enabled: false' not in pacemaker_pcs_stonith_property.stdout
+        )
       register: pacemaker_pcs_stonith_set
       changed_when: pacemaker_pcs_stonith_set.rc == 0
+
+    - name: Ensure stonith watchdog timeout property matches desired state
+      ansible.builtin.command:
+        argv:
+          - pcs
+          - property
+          - show
+          - stonith-watchdog-timeout
+      register: pacemaker_pcs_watchdog_timeout_property
+      changed_when: false
+      failed_when: false
+
+    - name: Determine desired stonith-watchdog-timeout
+      ansible.builtin.set_fact:
+        pacemaker_desired_watchdog_timeout: >-
+          {{
+            (pacemaker_stonith_watchdog_timeout | default(30))
+            if (pacemaker_fencing_mode | default('none')) in ['watchdog_qdevice']
+            else 0
+          }}
+
+    - name: Configure stonith-watchdog-timeout property
+      ansible.builtin.command:
+        argv:
+          - pcs
+          - property
+          - set
+          - "stonith-watchdog-timeout={{ pacemaker_desired_watchdog_timeout }}"
+      when: >-
+        ("stonith-watchdog-timeout: " ~ pacemaker_desired_watchdog_timeout)
+        not in (pacemaker_pcs_watchdog_timeout_property.stdout | default(''))
+      register: pacemaker_pcs_watchdog_timeout_set
+      changed_when: pacemaker_pcs_watchdog_timeout_set.rc == 0
+
+    - name: Check fence_watchdog resource
+      ansible.builtin.command:
+        argv:
+          - pcs
+          - stonith
+          - show
+          - fence_watchdog
+      register: pacemaker_fence_watchdog_check
+      changed_when: false
+      failed_when: false
+      when:
+        - pacemaker_fence_watchdog_resource | default(false) | bool
+        - (pacemaker_fencing_mode | default('none')) in ['watchdog_qdevice']
+
+    - name: Create fence_watchdog resource
+      ansible.builtin.command:
+        argv: "{{ ['pcs', 'stonith', 'create', 'fence_watchdog', 'fence_watchdog', 'pcmk_host_list=' ~ (pacemaker_nodes | map(attribute='name') | join(','))] }}"
+      when:
+        - pacemaker_fence_watchdog_resource | default(false) | bool
+        - (pacemaker_fencing_mode | default('none')) in ['watchdog_qdevice']
+        - pacemaker_fence_watchdog_check.rc != 0
+      register: pacemaker_fence_watchdog_create
+      changed_when: pacemaker_fence_watchdog_create.rc == 0
   rescue:
     - name: Report Pacemaker service startup failure
       ansible.builtin.fail:
         msg: "Pacemaker cluster start/enable failed. Verify corosync health and node connectivity."
+
+- name: Include quorum device tasks
+  ansible.builtin.include_tasks: qdevice.yml
 
 - name: Include resource creation tasks
   ansible.builtin.include_tasks: resources.yml

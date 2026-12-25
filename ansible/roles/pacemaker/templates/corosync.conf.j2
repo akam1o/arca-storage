@@ -23,7 +23,14 @@ nodelist {
 
 quorum {
   provider: corosync_votequorum
+{% if (pacemaker_fencing_mode | default('none')) == 'watchdog_qdevice' %}
+  expected_votes: {{ (pacemaker_nodes | length) + 1 }}
+{% else %}
   expected_votes: {{ pacemaker_nodes | length }}
+{% if (pacemaker_nodes | length) == 2 %}
+  two_node: 1
+{% endif %}
+{% endif %}
 }
 
 logging {

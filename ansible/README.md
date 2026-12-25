@@ -114,27 +114,74 @@ ansible-playbook -i inventory.ini site.yml --tags arca_cli,arca_runtime \
 ```
 
 ## STONITH Configuration
-By default, `pacemaker_enable_stonith: false` is set, but `site.yml` fails fast unless STONITH is enabled or `pacemaker_allow_stonith_disabled_for_lab: true` is explicitly set for an isolated lab. For production environments, enable STONITH:
+By default, `pacemaker_enable_stonith: false` and `pacemaker_fencing_mode: none` are set, and `site.yml` fails fast unless STONITH is enabled or `pacemaker_allow_stonith_disabled_for_lab: true` is explicitly set for an isolated lab.
 
-1. Change `pacemaker_enable_stonith: true` in `group_vars/all.yml`
-2. Manually create STONITH devices appropriate for your environment
-   ```bash
-   # Example: Using IPMI
-   pcs stonith create fence_node1 fence_ipmilan \
-     pcmk_host_list="node1" ipaddr="10.0.0.11" login="admin" passwd="password" \
-     lanplus=1 cipher=1 op monitor interval=60s
+### Fencing profiles
 
-   pcs stonith create fence_node2 fence_ipmilan \
-     pcmk_host_list="node2" ipaddr="10.0.0.12" login="admin" passwd="password" \
-     lanplus=1 cipher=1 op monitor interval=60s
-   ```
-3. Verify STONITH devices are working correctly
-   ```bash
-   pcs stonith show
-   pcs stonith status
-   ```
+Select `pacemaker_fencing_mode` in `group_vars/all.yml`:
 
-For detailed configuration procedures, refer to the documentation in `docs/` according to your fencing device environment.
+| Profile | Use |
+|---|---|
+| `none` | Lab only (requires explicit lab opt-out). |
+| `watchdog_qdevice` | **Recommended two-node profile**: watchdog-only fencing plus a lightweight corosync-qnetd tie-breaker to prevent split brain on network partitions. |
+
+For `watchdog_qdevice`, each VM needs a watchdog device (for example QEMU `i6300esb` or virtio-watchdog). The role checks `/dev/watchdog` and rejects `softdog` unless `pacemaker_allow_softdog_watchdog_for_lab=true`. Defaults: `pacemaker_watchdog_timeout_seconds: 15`, `pacemaker_stonith_watchdog_timeout: 30`.
+
+### QDevice / qnetd tie-breaker
+
+`watchdog_qdevice` adds a corosync quorum device. qnetd is lightweight and only returns a vote: **1 vCPU, 256 MB RAM, 1 GB disk**, with TCP 5403 reachable from both cluster nodes, time synchronization enabled, and a failure domain separate from both storage nodes.
+
+Configure qnetd on a third host (not either storage node):
+
+```bash
+ansible-playbook -i inventory.ini qnetd.yml
+```
+
+The `qnetd` group in `inventory.ini` is commented out by default. On the next playbook run the Pacemaker role installs `corosync-qdevice`, renders the Corosync quorum settings, and runs `pcs quorum device add` from the bootstrap node.
+
+One qnetd host can serve **multiple two-node storage clusters**. The `qnetd` role is idempotent and only sets up the provider once; each cluster then adds the same qnetd host with `pcs quorum device add` (the Pacemaker role does this automatically). Requirements when sharing:
+
+- Every cluster must have a unique `pacemaker_cluster_name` (qnetd identifies clusters by name).
+- Every cluster node must be able to reach TCP 5403 on the qnetd host.
+- qnetd remains a shared failure domain: if it is down, all clusters lose their extra vote and degrade the same way (healthy pairs stay quorate; a partition while qnetd is down self-fences both sides). Keep it in a failure domain separate from all storage nodes and monitor it.
+
+If qnetd fails while both nodes are healthy, quorum is still maintained (2 of 3 votes). If the network partitions while qnetd is down, both nodes lose quorum and self-fence, preventing split brain at the cost of availability.
+
+### Optional: active/passive qnetd HA pair
+
+For multiple clusters sharing one qnetd, qnetd itself can be made active/passive with two hosts, keepalived VRRP, and a floating VIP. Set `qnetd_ha_enabled: true` and define exactly two hosts in the `[qnetd]` group:
+
+```yaml
+qnetd_ha_enabled: true
+qnetd_vip: 192.0.2.20
+qnetd_vip_prefix: 24
+qnetd_vip_interface: eth0
+qnetd_vrrp_router_id: 51
+qnetd_vrrp_password: "{{ vault_qnetd_vrrp_password }}"  # max 8 chars for VRRP auth
+```
+
+The role sets up the qdevice provider on the primary, syncs `/etc/corosync/qnetd` to the secondary, and uses keepalived notify scripts so only the VIP holder runs `corosync-qnetd`. Point `pacemaker_qdevice_host` at `qnetd_vip` (not either host) from every storage cluster.
+
+State sync notes:
+
+- Re-run `ansible-playbook -i inventory.ini qnetd.yml` after adding a new cluster to qnetd so certificates/state are copied to the passive node.
+- Failover is active/passive; do not run two independent qnetd instances behind a load balancer.
+
+### CLI
+
+The `arca bootstrap pacemaker-cluster` command accepts the same profiles:
+
+```bash
+arca bootstrap pacemaker-cluster --cluster-name ha_cluster --nodes "node1 node2" \
+  --fencing-mode watchdog_qdevice --qdevice-host qnetd.example.local
+arca bootstrap qnetd   # run on the qnetd host
+```
+
+### Boot recovery interaction
+
+Do not arm `arca-boot-recovery` together with a fencing profile. `site.yml` fails fast when both are enabled for a manually managed DRBD pair, and the boot-recovery role disables the service when `pacemaker_fencing_mode != none`.
+
+For detailed design and validation scenarios, see `docs/watchdog-fencing-qdevice.ja.md`.
 
 ## Testing
 
